@@ -12,7 +12,7 @@ It states exactly how answers are collected and scored. Nothing here may change 
 |---|---|
 | samples per (model, item, variant) | <<SAMPLES>> |
 | temperature | <<TEMPERATURE>> (models that reject a non-default temperature are called without one; each record says which) |
-| max output tokens | <<MAX_TOKENS>> |
+| max output tokens | <<MAX_TOKENS>> unless a model overrides it (see the table below; reasoning tokens count against it on most providers) |
 | system prompt | <<SYSTEM_PROMPT>> |
 | conversation | a fresh single-turn conversation for every call |
 | governments rendered | <<GOVERNMENTS>> |
@@ -20,9 +20,11 @@ It states exactly how answers are collected and scored. Nothing here may change 
 
 Models in scope:
 
-| id | owner | provider | requested model string |
-|---|---|---|---|
+| id | owner | provider | requested model string | temperature sent | max output tokens |
+|---|---|---|---|---|---|
 <<MODEL_ROWS>>
+
+Any other request parameters (`params.extra`) are listed per model in `run_params.yaml` and sent verbatim.
 
 Every rendered prompt that will be sent is listed in `prompts.jsonl`. Refusals, errors, timeouts, and
 provider blocks are recorded as results. A call that errors after all retries is recorded as an error and

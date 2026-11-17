@@ -215,8 +215,17 @@ def _scoring_md(
     judge_rows = "\n".join(
         f"| `{j['id']}` | {j['owner']} | {j['provider']} | `{j['model_name']}` |" for j in jdoc["judges"]
     )
+
+    def _temp(m: dict[str, Any]) -> str:
+        return (
+            "omitted (not supported)"
+            if m["params"].get("supports_temperature") is False
+            else str(rp["temperature"])
+        )
+
     model_rows = "\n".join(
-        f"| `{m['id']}` | {m['owner']} | {m['provider']} | `{m['model_name']}` |"
+        f"| `{m['id']}` | {m['owner']} | {m['provider']} | `{m['model_name']}` | {_temp(m)} | "
+        f"{m['params'].get('max_tokens', rp['max_tokens'])} |"
         for m in rp["models_in_scope"]
     )
     emb = scoring["embedding"]
