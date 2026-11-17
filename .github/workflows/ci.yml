@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history and tags: the pre-registration and immutability checks need them
+
+      - name: Fetch tags
+        run: git fetch --tags --force
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Tests
+        run: pytest -q
+
+      - name: Validate question YAML and model registry
+        run: ledger validate
+
+      - name: Verify every run's hash chain and manifest
+        run: ledger verify --all
+
+      - name: Pre-registrations unchanged since their tags
+        # Fails if any file under preregistration/<version>/ differs from tag prereg-<version>, if a registered
+        # version has no tag, or if questions/<version>/ no longer matches its registered copy.
+        run: ledger verify-prereg --all
+
+      - name: Raw data is append-only
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            BASE="$(git merge-base "origin/$BASE_REF" HEAD)"
+          elif [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            BASE="$BEFORE"
+          else
+            echo "No base commit to compare against (first push); skipping."
+            exit 0
+          fi
+          ledger check-immutable --base "$BASE"

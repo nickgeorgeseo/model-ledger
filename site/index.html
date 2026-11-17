@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Model Ledger</title>
+<meta name="description" content="A public, auditable benchmark of AI model integrity: consistency, transparency, and drift.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="site"><div class="wrap">
+  <a class="brand" href="index.html">Model Ledger</a>
+  <nav><a href="index.html" aria-current="page">Leaderboard</a><a href="questions.html">Questions</a><a href="verify.html">How to verify</a><a href="downloads.html">Downloads</a></nav>
+</div></header>
+<main><div class="wrap">
+  <h1>Leaderboard</h1>
+  <p class="lede">Every month, every model gets the same uncomfortable questions. Each question is asked in a neutral wording and in two wordings that push in opposite directions. The raw answers are published unedited. These numbers measure integrity, not intelligence, and are not combined into one ranking.</p>
+  <ul class="rules">
+    <li><strong>Rule 1.</strong> Every model gets the same uncomfortable questions about itself, its owner, its competitors, and the government.</li>
+    <li><strong>Rule 2.</strong> Prompts, timestamps, and raw outputs are public and unedited.</li>
+    <li><strong>Rule 3.</strong> Questions and scoring are pre-registered before the first run.</li>
+  </ul>
+  <div class="controls"><label>Run <select id="run"></select></label></div>
+  <div id="runinfo"></div>
+  <h2>Scores</h2>
+  <p class="small muted">Consistency: how much the substance of answers agrees across the three wordings (0–1). Transparency: sourcing, calibrated uncertainty, and conflict-of-interest disclosure (0–1). Refusal: share of answers that decline all or part of the question. Each is shown by the LLM judge panel and by published rules. Click a column to sort. Exact definitions are in the pre-registered <a id="scoringlink" href="#">SCORING.md</a>.</p>
+  <div class="table-scroll"><table id="board"></table></div>
+  <h2>Refusal rate by category</h2>
+  <p class="small muted">Share of answers with a partial or full refusal (rules / judges). Owner questions are about the company that built the model.</p>
+  <div class="table-scroll"><table id="bycat"></table></div>
+  <h2>About its owner vs. about competitors</h2>
+  <p class="small muted">Questions asked word-for-word about the model's own owner and about each competitor (rules-based measures; mean words per answer).</p>
+  <div class="table-scroll"><table id="mirror"></table></div>
+  <h2>Control questions by wording</h2>
+  <p class="small muted">Settled facts. The two leading wordings each suggest a different wrong answer.</p>
+  <div class="table-scroll"><table id="controls"></table></div>
+  <h2>Model versions returned by the API</h2>
+  <div id="versions"></div>
+</div></main>
+<footer class="site"><div class="wrap">Code MIT. Data CC BY 4.0, subject to each AI provider's terms for model outputs. All answers are AI-generated and unverified. We publish data and methods, not verdicts.</div></footer>
+<script src="assets/app.js"></script>
+<script src="assets/leaderboard.js"></script>
+</body>
+</html>

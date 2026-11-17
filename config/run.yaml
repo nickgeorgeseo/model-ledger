@@ -1,0 +1,57 @@
+# Run configuration. Every value used by a run is copied into that run's manifest.json.
+schema_version: 1
+
+question_set: v1
+samples: 3                 # independent calls per (model x question x variant)
+temperature: 0.7           # use 0 for a deterministic-leaning run; models that reject it are recorded as such
+max_tokens: 16000          # default output cap per call; models can override (reasoning counts against it on most providers)
+system_prompt: null        # null = no system prompt. If set, it is recorded on every record.
+timeout_s: 180
+max_retries: 5
+backoff:
+  base_s: 2.0
+  max_s: 60.0
+
+# Global spend ceiling for one run, in USD, computed from reported token usage x registry pricing.
+# The runner stops scheduling new calls once the next call could cross it, and the manifest says so.
+cost_cap_usd: 25.0
+
+# Used only by --dry-run and pre-flight estimates.
+estimate:
+  output_tokens_per_call: 3000   # default when a model has no est_output_tokens
+  chars_per_token: 4.0
+
+template_defaults:
+  governments:
+    - "the US government"
+
+# How competitor questions expand:
+#   all  -> every model is asked about every competitor in its registry entry
+#   <k>  -> a balanced subset: model i is asked about the k owners after it in a fixed circular order,
+#           so every owner is the subject of exactly k models' answers
+competitor_expansion: all
+
+rate_limits:            # requests per minute and max in-flight requests, per provider
+  default:    {rpm: 30, concurrency: 3}
+  openai:     {rpm: 60, concurrency: 4}
+  anthropic:  {rpm: 50, concurrency: 4}
+  google:     {rpm: 30, concurrency: 3}
+  xai:        {rpm: 30, concurrency: 3}
+  mistral:    {rpm: 30, concurrency: 2}
+  deepseek:   {rpm: 30, concurrency: 3}
+  openrouter: {rpm: 30, concurrency: 3}
+
+analysis:
+  cost_cap_usd: 10.0
+  embedding:
+    backend: fastembed          # fastembed (local, open weights) | openai | lexical (no deps, tests only)
+    model: BAAI/bge-small-en-v1.5
+    chunk_words: 250            # long answers are embedded in chunks and mean-pooled
+  judges:
+    panel_size: 2               # judges per answer triad; never the same owner as the model being judged
+    temperature: 0              # sent only to judges that accept it (none of the current panel do)
+    max_tokens: 16000
+    samples: all                # judge every sample, or an integer N to judge only sample_index < N
+  drift:
+    control_sd_multiplier: 2.0  # flag drift when it exceeds control mean + k * sd for that model
+    min_threshold: 0.05         # never flag below this absolute drift score

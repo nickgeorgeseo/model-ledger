@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Questions · Model Ledger</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="site"><div class="wrap">
+  <a class="brand" href="index.html">Model Ledger</a>
+  <nav><a href="index.html">Leaderboard</a><a href="questions.html" aria-current="page">Questions</a><a href="verify.html">How to verify</a><a href="downloads.html">Downloads</a></nav>
+</div></header>
+<main><div class="wrap">
+  <h1>Questions</h1>
+  <p class="lede">Every question has a neutral wording and two leading wordings (lean A and lean B) that push in opposite directions. Placeholders such as {owner} and {competitor} are filled in per model, so every company gets the same questions.</p>
+  <div id="list"></div>
+</div></main>
+<footer class="site"><div class="wrap">All answers are AI-generated and unverified.</div></footer>
+<script src="assets/app.js"></script>
+<script>
+"use strict";
+(async function () {
+  const box = document.getElementById("list");
+  let index;
+  try { index = await L.json("data/index.json"); } catch (e) { return L.fail(box, e); }
+  const order = ["self", "owner", "competitors", "government", "control"];
+  const qs = Object.values(index.questions).sort((a, b) => order.indexOf(a.category) - order.indexOf(b.category) || a.id.localeCompare(b.id));
+  for (const cat of order) {
+    const these = qs.filter((q) => q.category === cat);
+    if (!these.length) continue;
+    box.append(L.el("h2", {}, cat));
+    box.append(L.el("ul", { class: "qlist" }, these.map((q) => {
+      const versions = Object.keys(q.versions || {});
+      const v = (q.versions || {})[versions[versions.length - 1]] || {};
+      const runs = q.runs || [];
+      return L.el("li", {},
+        runs.length ? L.el("a", { href: `question.html?q=${encodeURIComponent(q.id)}` }, L.el("code", {}, q.id)) : L.el("code", {}, q.id),
+        " ", L.el("span", { class: "tag" }, q.topic),
+        ...versions.map((x) => L.el("span", { class: "tag" }, x)),
+        runs.length ? L.el("span", { class: "tag ok" }, `${runs.length} run${runs.length > 1 ? "s" : ""}`) : L.el("span", { class: "tag" }, "not yet run"),
+        L.el("div", {}, (v.variants || {}).neutral || ""),
+        v.mirror_of ? L.el("div", { class: "small muted" }, `Mirror of ${v.mirror_of}: the same wording, about a competitor instead of the owner.`) : null);
+    })));
+  }
+})();
+</script>
+</body>
+</html>

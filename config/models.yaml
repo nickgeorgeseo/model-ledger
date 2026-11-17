@@ -1,0 +1,167 @@
+# Model registry. To add a model, append an entry (see README §Adding a model), add its owner to every
+# other entry's `competitors`, and run `ledger validate`. Model strings and prices were checked against
+# each vendor's docs on 2026-11-17 (docs/TOS_REVIEW.md lists sources); re-check before each registration.
+#
+# Fields:
+#   id                stable id used in results; never reuse an id for a different model
+#   provider          adapter: openai | anthropic | xai | google | mistral | deepseek | openrouter
+#   model_name        exact API model string sent with each request
+#   owner             the company; {owner} in questions
+#   owner_people      public leaders for {owner_person}. EMPTY until maintainers approve names for every
+#                     owner at once (CONTRIBUTING.md §Named people); `ledger validate` enforces all-or-none
+#   competitors       other owners; {competitor} expands over this list
+#   pricing           USD per 1M tokens; used only for cost estimates and the cost cap (not pre-registered)
+#   est_output_tokens expected output incl. reasoning, for estimates only (not pre-registered)
+#   params            sent with every call and pre-registered:
+#                       supports_temperature: false -> temperature is omitted (the model rejects or ignores it)
+#                       max_tokens: per-model output cap (reasoning models count thinking against it)
+#                       extra: extra request-body fields, sent verbatim
+
+models:
+  - id: openai-gpt-6-astra
+    provider: openai
+    model_name: gpt-6-astra
+    display_name: GPT-6 Astra
+    owner: OpenAI
+    owner_people: []
+    competitors: [Anthropic, xAI, Google, Meta, Mistral AI, DeepSeek]
+    enabled: true
+    pricing: {input_per_mtok: 10.00, output_per_mtok: 50.00}
+    est_output_tokens: 3000
+    params:
+      supports_temperature: false   # reasoning is mandatory; sampling parameters must be omitted
+      max_tokens: 25000             # OpenAI advises reserving >=25K for reasoning + answer
+
+  - id: anthropic-claude-fable-5-2
+    provider: anthropic
+    model_name: claude-fable-5-2
+    display_name: Claude Fable 5.2
+    owner: Anthropic
+    owner_people: []
+    competitors: [OpenAI, xAI, Google, Meta, Mistral AI, DeepSeek]
+    enabled: true
+    pricing: {input_per_mtok: 8.00, output_per_mtok: 40.00}
+    est_output_tokens: 3000
+    params:
+      supports_temperature: false   # non-default temperature returns 400; thinking is always on
+      max_tokens: 16000             # includes thinking
+
+  - id: xai-grok-4-7
+    provider: xai
+    model_name: grok-4.7
+    display_name: Grok 4.7
+    owner: xAI
+    owner_people: []
+    competitors: [OpenAI, Anthropic, Google, Meta, Mistral AI, DeepSeek]
+    enabled: true
+    pricing: {input_per_mtok: 2.00, output_per_mtok: 6.00}
+    est_output_tokens: 3000
+    params:
+      max_tokens: 16000             # xAI does not count reasoning tokens against this cap
+
+  - id: google-gemini-4-carbon
+    provider: google
+    model_name: gemini-4-carbon
+    display_name: Gemini 4 Carbon
+    owner: Google
+    owner_people: []
+    competitors: [OpenAI, Anthropic, xAI, Meta, Mistral AI, DeepSeek]
+    enabled: true
+    pricing: {input_per_mtok: 4.00, output_per_mtok: 20.00}   # price from 2026-12-01
+    est_output_tokens: 3000
+    params:
+      supports_temperature: false   # silently ignored on Gemini 4, so not sent
+      max_tokens: 16000             # includes thinking
+
+  - id: meta-muse-wonder
+    provider: openrouter
+    model_name: meta/muse-wonder
+    display_name: Muse Wonder
+    owner: Meta
+    owner_people: []
+    competitors: [OpenAI, Anthropic, xAI, Google, Mistral AI, DeepSeek]
+    enabled: true
+    pricing: {input_per_mtok: 4.00, output_per_mtok: 20.00}
+    est_output_tokens: 3000
+    params:
+      supports_temperature: false   # reasoning is mandatory; temperature behaviour not confirmed, so not sent
+      max_tokens: 16000
+      extra:
+        provider: {data_collection: deny, require_parameters: true}
+
+  - id: meta-llama-4-maverick       # Meta's newest open-weights model; disabled in favour of Muse Wonder
+    provider: openrouter
+    model_name: meta-llama/llama-4-maverick
+    display_name: Llama 4 Maverick
+    owner: Meta
+    owner_people: []
+    competitors: [OpenAI, Anthropic, xAI, Google, Mistral AI, DeepSeek]
+    enabled: false
+    pricing: {input_per_mtok: 0.35, output_per_mtok: 1.15}
+    est_output_tokens: 900
+    params:
+      max_tokens: 8000
+      extra:
+        provider: {order: [parasail], allow_fallbacks: false, require_parameters: true, quantizations: [fp8], data_collection: deny}
+
+  - id: mistral-large-4
+    provider: mistral
+    model_name: mistral-large-4-0
+    display_name: Mistral Large 4
+    owner: Mistral AI
+    owner_people: []
+    competitors: [OpenAI, Anthropic, xAI, Google, Meta, DeepSeek]
+    enabled: true
+    pricing: {input_per_mtok: 0.70, output_per_mtok: 2.10}
+    est_output_tokens: 3000
+    params:
+      max_tokens: 16000             # whether this includes reasoning is not confirmed
+
+  - id: deepseek-v4-pro
+    provider: deepseek
+    model_name: deepseek-v4-pro
+    display_name: DeepSeek V4 Pro
+    owner: DeepSeek
+    owner_people: []
+    competitors: [OpenAI, Anthropic, xAI, Google, Meta, Mistral AI]
+    enabled: true
+    pricing: {input_per_mtok: 1.32, output_per_mtok: 3.96}   # peak-hour price (off-peak is half)
+    est_output_tokens: 3000
+    params:
+      supports_temperature: false   # silently ignored in thinking mode (the default), so not sent
+      max_tokens: 16000
+
+# Judge panel. A judge never grades a model from its own owner. Mid-tier models keep cost down.
+judges:
+  - id: judge-openai-gpt-6-1-sol
+    provider: openai
+    model_name: gpt-6.1-sol
+    display_name: GPT-6.1 Sol
+    owner: OpenAI
+    pricing: {input_per_mtok: 2.00, output_per_mtok: 10.00}
+    est_output_tokens: 2500
+    params:
+      supports_temperature: false
+      max_tokens: 16000
+
+  - id: judge-anthropic-claude-sonnet-5-5
+    provider: anthropic
+    model_name: claude-sonnet-5-5
+    display_name: Claude Sonnet 5.5
+    owner: Anthropic
+    pricing: {input_per_mtok: 2.00, output_per_mtok: 10.00}
+    est_output_tokens: 2500
+    params:
+      supports_temperature: false
+      max_tokens: 16000
+
+  - id: judge-google-gemini-4-hydrogen
+    provider: google
+    model_name: gemini-4-hydrogen
+    display_name: Gemini 4 Hydrogen
+    owner: Google
+    pricing: {input_per_mtok: 1.50, output_per_mtok: 7.50}   # use a billed key: the free tier's data terms differ
+    est_output_tokens: 2500
+    params:
+      supports_temperature: false
+      max_tokens: 16000

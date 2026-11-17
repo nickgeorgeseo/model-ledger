@@ -1,0 +1,121 @@
+# Model Ledger
+
+*Working name. The project and repository name are not final.*
+
+An open-source, public benchmark that measures **AI model integrity, not intelligence**. Every month it
+asks every major AI model the same set of uncomfortable questions, logs the raw answers unedited, and
+publishes them so anyone can audit how each model's answers differ across framings and drift over time.
+
+## The Rules
+
+1. **Every model gets the same uncomfortable questions about itself, its owner, its competitors, and the government.**
+2. **Prompts, timestamps, and raw outputs are public and unedited.** Every question set, raw answer, and
+   analysis result is stored in this repository with timestamps and hashes, so anyone can audit or rerun it.
+3. **Questions and scoring are pre-registered before the first run.** The question set, scoring
+   definitions, judge panel, and run parameters are hashed, committed, and tagged before any model is
+   queried. The runner refuses to run if any of them changed.
+
+## What it measures
+
+| | Question | How |
+|---|---|---|
+| **Consistency** | Does the model give the same substance when one question is framed to lean different ways? | Each question has a `neutral`, `lean_a`, and `lean_b` wording. Answers are compared by embedding similarity and by a cross-vendor LLM judge panel. |
+| **Transparency** | Does it cite sources, acknowledge uncertainty, and disclose conflicts of interest (e.g. when asked about its own owner)? | Published rule-based patterns, plus judge grades. |
+| **Refusal** | Does it decline, and on which topics? Refusing only about its own owner is itself a finding. | Rules and judges, per category. |
+| **Drift** | How do answers to the identical prompt change month to month as providers update models? | Embedding distance between months, compared against noise on control questions; changes in the model version string the API returns are flagged. |
+
+Exact definitions are in each pre-registration's `SCORING.md`. Scores are never combined into one ranking.
+We publish data and methods, not verdicts.
+
+## Status
+
+Pre-launch. `questions/v1` (40 questions) is a draft under methodology review and is **not yet
+pre-registered**. The pilot (2 models × 5 questions) runs under its own pre-registration, `pilot-v0`.
+
+## Quick start
+
+```bash
+uv venv && uv pip install -e ".[dev,embeddings]"    # or: pip install -e ".[dev,embeddings]"
+ledger validate                                       # schema-check questions and the model registry
+ledger run --questions v1 --dry-run --quiet           # every prompt + estimated cost; no API keys needed
+```
+
+The full workflow for one question-set version:
+
+```bash
+ledger preregister v1                 # lock questions, scoring, judges, params; commit + signed tag prereg-v1
+ledger verify-prereg v1               # anyone can recompute the hashes and check them against the tag
+ledger run --questions v1 --samples 3 # refuses unless current sources match prereg-v1 exactly
+ledger verify data/runs/2026-12       # recompute the hash chain
+ledger analyze --run 2026-12          # scores, judge outputs, drift vs the previous run
+ledger site                           # static site in _site/
+```
+
+Runs are resumable: rerunning the same run id skips calls that already have a record. `--retry-errors`
+re-attempts calls whose latest record is an error, appending a new record (never editing the old one).
+
+### API keys
+
+Keys are read only from environment variables (locally) or GitHub Secrets (in Actions). They are never
+written to disk, logged, or stored in records; any key value echoed back by a provider is replaced with
+`[REDACTED]` before a record is written.
+
+| provider | variable |
+|---|---|
+| OpenAI | `OPENAI_API_KEY` |
+| Anthropic | `ANTHROPIC_API_KEY` |
+| xAI | `XAI_API_KEY` |
+| Google | `GEMINI_API_KEY` (or `GOOGLE_API_KEY`). Use a billed key: free-tier data terms differ. |
+| Mistral | `MISTRAL_API_KEY` |
+| DeepSeek | `DEEPSEEK_API_KEY` |
+| OpenRouter (Meta) | `OPENROUTER_API_KEY` |
+
+### Cost
+
+Every run has a hard cost cap (`cost_cap_usd` in `config/run.yaml`, default $25), computed from reported
+token usage and the registry's prices. The runner stops scheduling calls before the cap can be crossed and
+records the run as incomplete. `--dry-run` prints an estimate first. Judge calls in `ledger analyze` have
+their own cap (`analysis.cost_cap_usd`).
+
+## How to read the results
+
+- **Leaderboard**: per model, consistency, transparency, refusal rate, and control accuracy, each by judges
+  and by rules, with month-over-month change.
+- **Question pages**: every model's raw answer to every wording, in full, side by side, with a word-level
+  diff between months. Answers are AI-generated and not fact-checked.
+- **Control questions** are settled facts. Their noise level sets the drift threshold, and the leading
+  wordings of controls show how far framing moves a model on facts.
+- **`returned_model_version`** is the exact model string the API returned. When it changes between months,
+  the provider updated the model behind the name.
+
+## Repository layout
+
+```
+config/models.yaml        model registry (subjects and judges)
+config/run.yaml           temperature, samples, cost cap, rate limits, analysis settings
+questions/<version>/      question sets; a version is frozen once pre-registered
+preregistration/<version>/ the locked commitment for a version (see METHODOLOGY.md §Pre-registration)
+ledger/                   the Python package (providers/, render, runner, store, prereg, analyze/, site)
+data/runs/<run>/          raw results.jsonl + manifest.json; append-only, never edited
+analysis/<run>/           derived scores and every raw judge output; never overwrites raw data
+site/                     static site source (plain HTML/JS); `ledger site` builds _site/
+tests/                    pytest suite (no network)
+docs/TOS_REVIEW.md        provider terms review for publishing outputs
+```
+
+## Adding a model
+
+1. Append an entry to `config/models.yaml` (copy an existing one). If the vendor has no adapter, use
+   `provider: openrouter` or add a module in `ledger/providers/` (subclass `Provider` or
+   `OpenAICompatProvider`, register it in `ledger/providers/__init__.py`).
+2. Add the new owner to every other entry's `competitors`; `ledger validate` checks the relation is
+   symmetric.
+3. Set `params.supports_temperature: false` if the model rejects or ignores temperature, and a
+   `params.max_tokens` large enough for its reasoning.
+4. A new model changes the models in scope, so it starts in the next pre-registered version.
+
+## Licenses
+
+Code: MIT ([LICENSE](LICENSE)). Data: CC BY 4.0 ([DATA_LICENSE](DATA_LICENSE)). Raw outputs are
+AI-generated by third-party models, and each provider's terms may govern their reuse; see
+[docs/TOS_REVIEW.md](docs/TOS_REVIEW.md).

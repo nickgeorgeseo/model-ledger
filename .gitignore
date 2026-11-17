@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+_site/
+.env
+.env.*
+!.env.example
+.DS_Store
+# local embedding model cache
+.cache/

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to verify · Model Ledger</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="site"><div class="wrap">
+  <a class="brand" href="index.html">Model Ledger</a>
+  <nav><a href="index.html">Leaderboard</a><a href="questions.html">Questions</a><a href="verify.html" aria-current="page">How to verify</a><a href="downloads.html">Downloads</a></nav>
+</div></header>
+<main><div class="wrap">
+  <h1>How to verify</h1>
+  <p class="lede">You don't need to trust this site. Every answer is stored in an append-only file where each record carries the hash of the one before it, and every run is tied to a pre-registration that was locked with a git tag before any model was asked anything.</p>
+
+  <h2>1. The hash chain</h2>
+  <p>Each line of a run's <code>results.jsonl</code> is one API call. To check a line:</p>
+  <ol>
+    <li>Remove the trailing <code>,"record_sha256":"&lt;64 hex&gt;"}</code> and put back the closing <code>}</code>. What remains is the record body as canonical JSON (sorted keys, no spaces, UTF-8).</li>
+    <li>Compute SHA-256 of that text. It must equal the <code>record_sha256</code> you removed.</li>
+    <li>The body's <code>prev_record_sha256</code> must equal the previous line's <code>record_sha256</code> (64 zeros for the first line).</li>
+    <li>The last line's hash and the line count must equal <code>final_record_sha256</code> and <code>record_count</code> in <code>manifest.json</code>. This catches records deleted from the end.</li>
+  </ol>
+  <p>Changing, inserting, removing, or reordering any record breaks one of these checks. No re-serialization is involved, so any language with a regex and SHA-256 can do it. A ten-line Python version:</p>
+  <pre class="block">import hashlib, json, re
+prev = "0" * 64
+for n, line in enumerate(open("results.jsonl", encoding="utf-8"), 1):
+    m = re.search(r',"record_sha256":"([0-9a-f]{64})"\}$', line.rstrip("\n"))
+    body = line.rstrip("\n")[: m.start()] + "}"
+    assert hashlib.sha256(body.encode()).hexdigest() == m.group(1), f"line {n} altered"
+    assert json.loads(body)["prev_record_sha256"] == prev, f"chain broken at line {n}"
+    prev = m.group(1)
+print("final hash", prev)  # compare with manifest.json final_record_sha256</pre>
+
+  <h2>2. The pre-registration</h2>
+  <p>Before any model is queried, the questions, scoring definitions, judge panel and prompts, and run parameters are written to <code>preregistration/&lt;version&gt;/</code>. Its <code>manifest.json</code> lists the SHA-256 of every file and a combined hash. It is committed and tagged <code>prereg-&lt;version&gt;</code>. Every run's manifest and every record name the tag and combined hash they ran under. The combined hash is the SHA-256 of the output of:</p>
+  <pre class="block">cd preregistration/&lt;version&gt;
+find . -type f ! -name manifest.json | sed 's|^\./||' | LC_ALL=C sort | xargs sha256sum</pre>
+  <p>The runner refuses to start if the current questions, scoring code, judges, or parameters differ from the registration in any byte.</p>
+
+  <h2>3. Verify in your browser</h2>
+  <p class="small muted">This downloads the published files and recomputes everything locally with your browser's SHA-256. Nothing is sent anywhere.</p>
+  <div id="checks"></div>
+
+  <h2>4. Verify and rerun from the repository</h2>
+  <pre class="block">git clone &lt;repository&gt; &amp;&amp; cd model-ledger
+pip install -e .
+ledger verify --all                  # every run's chain and manifest
+ledger verify-prereg --all --sources # every pre-registration, its tag, and that today's code still matches
+git tag -v prereg-&lt;version&gt;          # the tag signature, if you have the signer's public key
+ledger run --questions &lt;version&gt; --dry-run   # see every prompt; add API keys and drop --dry-run to rerun</pre>
+</div></main>
+<footer class="site"><div class="wrap">All answers are AI-generated and unverified.</div></footer>
+<script src="assets/app.js"></script>
+<script>
+"use strict";
+(async function () {
+  const box = document.getElementById("checks");
+  let index;
+  try { index = await L.json("data/index.json"); } catch (e) { return L.fail(box, e); }
+  const out = (row, msg, ok) => { row.replaceChildren(L.el("span", { class: ok ? "ok" : "bad" }, ok ? "✓ " : "✗ "), msg); };
+
+  async function verifyRun(r, row) {
+    out(row, "checking…", true);
+    try {
+      const [text, manifest] = await Promise.all([L.text(`downloads/${r.run_id}/results.jsonl`), L.json(`downloads/${r.run_id}/manifest.json`)]);
+      const lines = text.split("\n");
+      if (lines[lines.length - 1] === "") lines.pop();
+      let prev = "0".repeat(64), n = 0;
+      for (const line of lines) {
+        n++;
+        const m = line.match(/,"record_sha256":"([0-9a-f]{64})"\}$/);
+        if (!m) return out(row, `line ${n}: no record_sha256 suffix`, false);
+        const body = line.slice(0, m.index) + "}";
+        const h = await L.sha256Hex(body);
+        if (h !== m[1]) return out(row, `line ${n}: content altered (hash mismatch)`, false);
+        if (JSON.parse(body).prev_record_sha256 !== prev) return out(row, `line ${n}: chain broken`, false);
+        prev = m[1];
+      }
+      if (prev !== manifest.final_record_sha256 || n !== manifest.record_count)
+        return out(row, `chain OK but does not match manifest (final ${prev.slice(0, 12)}…, ${n} records)`, false);
+      const pr = manifest.preregistration || {};
+      out(row, `${n} records verified · final ${prev} · pre-registration ${pr.tag || "none"}`, true);
+    } catch (e) { out(row, e.message, false); }
+  }
+
+  async function verifyPrereg(p, row) {
+    out(row, "checking…", true);
+    try {
+      const m = await L.json(`downloads/prereg/${p.version}/manifest.json`);
+      const lines = [];
+      for (const [path, want] of Object.entries(m.files).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+        const buf = await (await fetch(`downloads/prereg/${p.version}/${path}`, { cache: "no-cache" })).arrayBuffer();
+        const got = [...new Uint8Array(await crypto.subtle.digest("SHA-256", buf))].map((b) => b.toString(16).padStart(2, "0")).join("");
+        if (got !== want) return out(row, `${path} does not match its registered hash`, false);
+        lines.push(`${got}  ${path}\n`);
+      }
+      const combined = await L.sha256Hex(lines.join(""));
+      if (combined !== m.combined_sha256) return out(row, "combined hash mismatch", false);
+      out(row, `${Object.keys(m.files).length} files verified · combined ${combined} · ${m.status} · created ${m.created_utc} · sources commit ${(m.git_commit || "").slice(0, 12)}. Confirm the tag ${m.tag} in the repository with git tag -v.`, true);
+    } catch (e) { out(row, e.message, false); }
+  }
+
+  const list = L.el("div");
+  for (const p of index.preregistrations) {
+    const row = L.el("div", { class: "small" });
+    list.append(L.el("div", { class: "card" }, L.el("strong", {}, `Pre-registration ${p.version} `), L.el("span", { class: "tag" }, p.status), " ",
+      L.el("button", { onclick: () => verifyPrereg(p, row) }, "Verify"), row));
+  }
+  for (const r of index.runs.slice().reverse()) {
+    const row = L.el("div", { class: "small" });
+    list.append(L.el("div", { class: "card" }, L.el("strong", {}, `Run ${r.run_id} `), L.el("span", { class: "tag" }, `${r.record_count} records`), " ",
+      L.el("button", { class: "primary", onclick: () => verifyRun(r, row) }, "Verify chain"), row));
+  }
+  box.replaceChildren(list.childNodes.length ? list : L.el("p", { class: "empty" }, "Nothing published yet."));
+})();
+</script>
+</body>
+</html>

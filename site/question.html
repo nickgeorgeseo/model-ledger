@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Question · Model Ledger</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="site"><div class="wrap">
+  <a class="brand" href="index.html">Model Ledger</a>
+  <nav><a href="index.html">Leaderboard</a><a href="questions.html" aria-current="page">Questions</a><a href="verify.html">How to verify</a><a href="downloads.html">Downloads</a></nav>
+</div></header>
+<main><div class="wrap">
+  <div id="head"></div>
+  <div class="controls">
+    <label>Run <select id="run"></select></label>
+    <label>Model <select id="model"><option value="">All models</option></select></label>
+    <label id="bindwrap">Subject <select id="binding"><option value="">All</option></select></label>
+    <label><input type="checkbox" class="vchk" value="neutral" checked> neutral</label>
+    <label><input type="checkbox" class="vchk" value="lean_a" checked> lean A</label>
+    <label><input type="checkbox" class="vchk" value="lean_b" checked> lean B</label>
+  </div>
+  <p class="small muted">Answers are shown in full, exactly as returned by each API. They are AI-generated and have not been fact-checked.</p>
+  <div id="answers"></div>
+  <h2>Compare two runs</h2>
+  <p class="small muted">Word-level differences for one answer between two runs. <ins>Added</ins> and <del>removed</del> words are highlighted.</p>
+  <div class="controls">
+    <label>Item <select id="d-item"></select></label>
+    <label>Variant <select id="d-variant"><option>neutral</option><option>lean_a</option><option>lean_b</option></select></label>
+    <label>Sample <select id="d-sample"><option>0</option><option>1</option><option>2</option></select></label>
+    <label>From <select id="d-a"></select></label>
+    <label>To <select id="d-b"></select></label>
+    <button id="d-go">Show diff</button>
+  </div>
+  <div id="diff"></div>
+</div></main>
+<footer class="site"><div class="wrap">All answers are AI-generated and unverified.</div></footer>
+<script src="assets/app.js"></script>
+<script src="assets/question.js"></script>
+</body>
+</html>

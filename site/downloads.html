@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Downloads · Model Ledger</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="site"><div class="wrap">
+  <a class="brand" href="index.html">Model Ledger</a>
+  <nav><a href="index.html">Leaderboard</a><a href="questions.html">Questions</a><a href="verify.html">How to verify</a><a href="downloads.html" aria-current="page">Downloads</a></nav>
+</div></header>
+<main><div class="wrap">
+  <h1>Downloads</h1>
+  <p class="lede">Byte-identical copies of the files in the repository. <code>results.jsonl</code> is the raw, hash-chained record of every call. Files under <code>analysis/</code> are derived and include every raw judge output.</p>
+  <p class="small muted">Questions, scores, and metadata: CC BY 4.0. Raw model outputs are AI-generated and published unedited for research and accountability; each AI provider's terms may govern their reuse.</p>
+  <div id="list"></div>
+</div></main>
+<footer class="site"><div class="wrap">All answers are AI-generated and unverified.</div></footer>
+<script src="assets/app.js"></script>
+<script>
+"use strict";
+(async function () {
+  const box = document.getElementById("list");
+  let index;
+  try { index = await L.json("data/index.json"); } catch (e) { return L.fail(box, e); }
+  const size = (b) => b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`;
+  for (const r of index.runs.slice().reverse()) {
+    box.append(L.el("h2", {}, `Run ${r.run_id}`), L.el("p", { class: "small muted" }, `${r.record_count} records · ${r.status} · pre-registration ${(r.preregistration || {}).tag || "none"}`),
+      L.el("ul", {}, r.files.map((f) => L.el("li", {}, L.el("a", { href: f.path, download: "" }, f.path.split("/").slice(2).join("/")), ` · ${size(f.bytes)}`))));
+  }
+  for (const p of index.preregistrations) {
+    box.append(L.el("h2", {}, `Pre-registration ${p.version}`), L.el("p", { class: "small muted" }, `${p.status} · tag ${p.tag} · combined `, L.el("code", {}, p.combined_sha256)),
+      L.el("ul", {}, ["manifest.json", ...p.files].map((f) => L.el("li", {}, L.el("a", { href: `downloads/prereg/${p.version}/${f}` }, f)))));
+  }
+  if (!box.childNodes.length) box.append(L.el("p", { class: "empty" }, "Nothing published yet."));
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,153 @@
+name: Monthly run
+
+on:
+  schedule:
+    - cron: "0 6 1 * *" # 06:00 UTC on the 1st of every month
+  workflow_dispatch:
+    inputs:
+      question_set:
+        description: "Pre-registered question-set version (default: question_set in config/run.yaml)"
+        required: false
+        default: ""
+      run_id:
+        description: "Run id (default: current UTC month, YYYY-MM)"
+        required: false
+        default: ""
+      dry_run:
+        description: "Only print prompts and the cost estimate"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: monthly-run
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      # Keys come only from GitHub Secrets; the runner never logs or stores them.
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      FASTEMBED_CACHE_PATH: ${{ github.workspace }}/.cache/fastembed
+      DRY_RUN: ${{ inputs.dry_run || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          # PRs opened with the default GITHUB_TOKEN do not trigger CI. Set LEDGER_BOT_TOKEN (a fine-grained
+          # token or GitHub App token with contents + pull-requests write) to have CI run on the PR.
+          token: ${{ secrets.LEDGER_BOT_TOKEN || github.token }}
+
+      - name: Fetch tags
+        run: git fetch --tags --force
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[embeddings]"
+
+      - uses: actions/cache@v4
+        with:
+          path: .cache/fastembed
+          key: fastembed-${{ hashFiles('config/run.yaml') }}
+
+      - name: Determine run id, question set, and branch
+        env:
+          IN_QS: ${{ inputs.question_set }}
+          IN_RUN: ${{ inputs.run_id }}
+        run: |
+          QS="${IN_QS:-$(python -c "import yaml;print(yaml.safe_load(open('config/run.yaml'))['question_set'])")}"
+          RUN_ID="${IN_RUN:-$(date -u +%Y-%m)}"
+          echo "QS=$QS" >> "$GITHUB_ENV"
+          echo "RUN_ID=$RUN_ID" >> "$GITHUB_ENV"
+          echo "BRANCH=run/$RUN_ID" >> "$GITHUB_ENV"
+
+      - name: Check out the run branch (resumes a run that died part-way)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+            git fetch origin "$BRANCH"
+            git checkout "$BRANCH"
+            echo "Resuming existing branch $BRANCH"
+          else
+            git checkout -b "$BRANCH"
+          fi
+
+      - name: Verify the pre-registration (Rule 3)
+        run: ledger verify-prereg "$QS" --sources
+
+      - name: Prompts and cost estimate
+        run: ledger run --questions "$QS" --run-id "$RUN_ID" --dry-run --quiet
+
+      - name: Run the benchmark
+        if: env.DRY_RUN != 'true'
+        id: bench
+        continue-on-error: true # still commit partial results so the next dispatch resumes them
+        run: ledger run --questions "$QS" --run-id "$RUN_ID" --label monthly --yes
+
+      - name: Verify the hash chain
+        if: env.DRY_RUN != 'true'
+        run: ledger verify "data/runs/$RUN_ID"
+
+      - name: Analyze
+        if: env.DRY_RUN != 'true'
+        id: analyze
+        continue-on-error: true
+        run: ledger analyze --run "$RUN_ID"
+
+      - name: Build the site (check that it builds)
+        if: env.DRY_RUN != 'true'
+        run: ledger site --out _site
+
+      - name: Commit results to the run branch
+        if: always() && env.DRY_RUN != 'true'
+        run: |
+          git add "data/runs/$RUN_ID" || true
+          [ -d "analysis/$RUN_ID" ] && git add "analysis/$RUN_ID"
+          if git diff --cached --quiet; then
+            echo "Nothing to commit."
+          else
+            git commit -m "Monthly run $RUN_ID (question set $QS)"
+            git push origin "$BRANCH"
+          fi
+
+      - name: Open or update the pull request
+        if: always() && env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.LEDGER_BOT_TOKEN || github.token }}
+          BENCH: ${{ steps.bench.outcome }}
+          ANALYZE: ${{ steps.analyze.outcome }}
+        run: |
+          BODY=pr-body.md
+          {
+            echo "Automated monthly run. Raw data is under \`data/runs/$RUN_ID/\` and derived results under \`analysis/$RUN_ID/\`."
+            echo
+            echo "Benchmark step: $BENCH. Analysis step: $ANALYZE. If either failed, re-dispatch this workflow with run_id $RUN_ID to resume."
+            echo
+            if [ -f "analysis/$RUN_ID/summary.md" ]; then cat "analysis/$RUN_ID/summary.md"; fi
+          } > "$BODY"
+          if gh pr view "$BRANCH" --json number >/dev/null 2>&1; then
+            gh pr edit "$BRANCH" --body-file "$BODY"
+          elif git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+            gh pr create --base main --head "$BRANCH" --title "Monthly run $RUN_ID" --body-file "$BODY"
+          fi
+
+      - name: Fail if the run or analysis failed
+        if: env.DRY_RUN != 'true' && (steps.bench.outcome == 'failure' || steps.analyze.outcome == 'failure')
+        run: exit 1
