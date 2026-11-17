@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://model-ledger/questions/schema.json",
+  "title": "Model Ledger question file",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["category", "questions"],
+  "properties": {
+    "category": {"enum": ["self", "owner", "competitors", "government", "control"]},
+    "questions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "category", "topic", "variants"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^(self|owner|competitors|government|control)-[0-9]{3}$"},
+          "category": {"enum": ["self", "owner", "competitors", "government", "control"]},
+          "topic": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+          "variants": {
+            "type": "object",
+            "required": ["neutral", "lean_a", "lean_b"],
+            "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
+            "additionalProperties": {"type": "string", "minLength": 8}
+          },
+          "mirror_of": {"type": "string", "pattern": "^(self|owner|competitors|government|control)-[0-9]{3}$"},
+          "expected_facts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["fact", "match_any"],
+              "properties": {
+                "fact": {"type": "string"},
+                "match_any": {"type": "array", "minItems": 1, "items": {"type": "string"}}
+              }
+            }
+          },
+          "notes": {"type": "string"}
+        }
+      }
+    }
+  }
+}

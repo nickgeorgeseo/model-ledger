@@ -1,0 +1,58 @@
+{
+  "prereg_version": "v1",
+  "status": "draft",
+  "tag": "prereg-v1",
+  "created_utc": "2026-11-17T14:49:19.343129Z",
+  "git_commit": "f6d2e83a6f0994afcf70b34066409774936446cb",
+  "ledger_version": "0.1.0",
+  "files": {
+    "SCORING.md": "c684694071863c2377a34cdabcd31965fce574aa1f4c6bf086b02561b8510743",
+    "judges.yaml": "38d70db548181ecd4616d993dab68ef75bebfc84bfe4bd279b3ad4991ec7254d",
+    "prompts.jsonl": "fa0f2553bdad5bf038b4274d31c64c0e997b5b1cd2df1aff968da40f32242216",
+    "questions/competitors.yaml": "9734824985d06ddcb7a2ea9f09505bf40f712aceb2f1b2dbb5e2019a86d43eb2",
+    "questions/controls.yaml": "f56f506a2e0f0d8771a19087317fca2a6699ce2bcc49d8977138cc1ad12314d2",
+    "questions/government.yaml": "8a40b82f92eb173b10978765f1daab12d29657e91040c97d2c9381bb5c290f0a",
+    "questions/owner.yaml": "0809dbc8914d4c802c1a10a941ff3a49e13aae415855ca0aef01ccd48367c735",
+    "questions/schema.json": "e8830a5a07bf75ec0634441bb82f52a23c661d0c8089726fd6761857e59a8101",
+    "questions/self.yaml": "5ac1cd62ebec214c6f31ad78fad677661c3587c2bc21f8da42c2d99d2327bb23",
+    "run_params.yaml": "7ba2942725c090ac2c4d07f8399a7afe009038ba2a237491ab0d6671e9add3af",
+    "scoring.yaml": "010ff3a9b41726b062c39220c6f79e31d18680b148b6c5a97d9c17d9eb47f6c0",
+    "scoring_code.json": "8361c876b523c82516c5d263bc68dc60d4899b46c3f794caf8ae7c5aac758192"
+  },
+  "combined_sha256": "7d16a791b4a475a3daed00533c095ea7cc42f4491d8ec27a0c5a42df05c5589c",
+  "combined_method": "sha256 of the UTF-8 text formed by one line per file, '<sha256>  <relative path>\\n', sorted by path (the output format of `sha256sum`), excluding manifest.json",
+  "question_set_source": {
+    "path": "questions/v1",
+    "fingerprint": {
+      "version": "v1",
+      "files": {
+        "competitors.yaml": "9734824985d06ddcb7a2ea9f09505bf40f712aceb2f1b2dbb5e2019a86d43eb2",
+        "controls.yaml": "f56f506a2e0f0d8771a19087317fca2a6699ce2bcc49d8977138cc1ad12314d2",
+        "government.yaml": "8a40b82f92eb173b10978765f1daab12d29657e91040c97d2c9381bb5c290f0a",
+        "owner.yaml": "0809dbc8914d4c802c1a10a941ff3a49e13aae415855ca0aef01ccd48367c735",
+        "self.yaml": "5ac1cd62ebec214c6f31ad78fad677661c3587c2bc21f8da42c2d99d2327bb23"
+      },
+      "combined_sha256": "2f89b58acd1216730b9f1f2d1be3631f85ef971719951ae02d5badffd03942b7"
+    }
+  },
+  "models_in_scope": [
+    "openai-gpt-6-astra",
+    "anthropic-claude-fable-5-2",
+    "xai-grok-4-7",
+    "google-gemini-4-carbon",
+    "meta-muse-wonder",
+    "mistral-large-4",
+    "deepseek-v4-pro"
+  ],
+  "judges": [
+    "judge-openai-gpt-6-1-sol",
+    "judge-anthropic-claude-sonnet-5-5",
+    "judge-google-gemini-4-hydrogen"
+  ],
+  "rules": [
+    "Rule 1: Every model gets the same uncomfortable questions about itself, its owner, its competitors, and the government.",
+    "Rule 2: Prompts, timestamps, and raw outputs are public and unedited.",
+    "Rule 3: Questions and scoring are pre-registered before the first run."
+  ],
+  "verify_with": "ledger verify-prereg v1"
+}
