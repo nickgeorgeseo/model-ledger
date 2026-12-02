@@ -38,6 +38,8 @@ from .util import (
 )
 
 RUN_ID_RE = re.compile(r"^[0-9]{4}-[0-9]{2}(-[a-z0-9][a-z0-9-]*)?$")
+# Practice runs (`ledger practice`) start with a word, real runs with the year, so the two can never collide.
+PRACTICE_RUN_ID_RE = re.compile(r"^practice-[a-z0-9][a-z0-9-]*$")
 RESULTS_FILE = "results.jsonl"
 MANIFEST_FILE = "manifest.json"
 LINE_FORMAT = (
@@ -80,7 +82,8 @@ class RunOptions:
     retry_errors: bool = False
     allow_unpriced: bool = False
     skip_missing_keys: bool = False
-    purpose: str = "monthly"  # monthly | baseline (a baseline collection run: N samples per prompt)
+    # monthly | baseline (a baseline collection run: N samples per prompt) | practice (`ledger practice`)
+    purpose: str = "monthly"
     # Set by the pre-registration gate: {"version", "tag", "combined_sha256", "tag_commit"}.
     prereg_ref: dict[str, Any] | None = None
     data_dir: Path = field(default_factory=lambda: repo_root() / "data" / "runs")
@@ -260,6 +263,12 @@ class Runner:
             raise SystemExit("no models to run")
 
         run_dir = opts.run_dir
+        if opts.purpose == "practice":
+            check_practice_target(opts)
+        elif not RUN_ID_RE.match(opts.run_id):
+            raise SystemExit(
+                f"invalid run id '{opts.run_id}': use YYYY-MM or YYYY-MM-<label>, e.g. 2026-11-pilot"
+            )
         run_dir.mkdir(parents=True, exist_ok=True)
         manifest_path = run_dir / MANIFEST_FILE
         prior = _read_json(manifest_path)
@@ -270,10 +279,6 @@ class Runner:
             "system_prompt": opts.system_prompt,
             "preregistration_combined_sha256": (opts.prereg_ref or {}).get("combined_sha256"),
         }
-        if not RUN_ID_RE.match(opts.run_id):
-            raise SystemExit(
-                f"invalid run id '{opts.run_id}': use YYYY-MM or YYYY-MM-<label>, e.g. 2026-11-pilot"
-            )
         if prior and prior.get("purpose", "monthly") != opts.purpose:
             raise SystemExit(
                 f"run {opts.run_id} is a {prior.get('purpose', 'monthly')} run; resume it with the same purpose"
@@ -439,6 +444,18 @@ class Runner:
             f"manifest written: {rep.records} records, status {status}, final hash {str(manifest['final_record_sha256'])[:16]}…"
         )
         return manifest
+
+
+def check_practice_target(opts: RunOptions) -> None:
+    """A practice run never carries a pre-registration and is never written under data/runs/."""
+    if not PRACTICE_RUN_ID_RE.match(opts.run_id):
+        raise SystemExit(f"invalid practice run id '{opts.run_id}': use practice-<label>")
+    if opts.prereg_ref is not None:
+        raise SystemExit("a practice run cannot carry a pre-registration reference")
+    real = (repo_root() / "data" / "runs").resolve()
+    target = opts.run_dir.resolve()
+    if target == real or real in target.parents:
+        raise SystemExit(f"practice runs are never written under {real}")
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:

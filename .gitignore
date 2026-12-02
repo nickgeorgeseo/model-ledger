@@ -13,3 +13,5 @@ _site/
 .DS_Store
 # local embedding model cache
 .cache/
+# `ledger practice` output: never a Model Ledger result, never committed
+practice/

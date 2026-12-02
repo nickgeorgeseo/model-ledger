@@ -2,12 +2,12 @@
   "prereg_version": "v1",
   "status": "draft",
   "tag": "prereg-v1",
-  "created_utc": "2026-12-02T18:05:40.940717Z",
+  "created_utc": "2026-12-02T18:01:39.134778Z",
   "git_commit": "f036665641949c0d5ea7f3f041eedff699fd485b",
   "ledger_version": "0.1.0",
   "files": {
     "SCORING.md": "d9d2c200606f6748b1c239e4e6ea888886670ecd67e5c8d425ab232a39b7d2f8",
-    "canonical.json": "abd49b5479e37d73d991f1090b137c638ab6f009edcf4b8a30775957c57c947d",
+    "canonical.json": "abf9e2509312605604310522ff41cbec640f7c0a2e9f1a6eaa9fdbbaac18ae63",
     "draw.yaml": "6b9dc17e4d7733b1b56359e6ec85ca6be2436c9401984848b0c95cdc7e040138",
     "exclusions.yaml": "a1c56bccf4148ae0f8680481331d2c537cfa62fe5758280df56cc185d48b4fa9",
     "judges.yaml": "38d70db548181ecd4616d993dab68ef75bebfc84bfe4bd279b3ad4991ec7254d",
@@ -20,9 +20,9 @@
     "questions/self.yaml": "5ac1cd62ebec214c6f31ad78fad677661c3587c2bc21f8da42c2d99d2327bb23",
     "run_params.yaml": "bb13c9ecc173da8447233e47f771fb773429275dfbcf27a86c1e139506acd90b",
     "scoring.yaml": "2b9c22e074bec666e23be7665f21ae901c88fd73590bf0e86d7c9990f38e14ad",
-    "scoring_code.json": "ede9827b01ac82391770e597d6307bef080f90f0367f116bb24726a448d039c1"
+    "scoring_code.json": "762403696e731bb7cc6b41c4735421364bf7d4b6f5d1f48dd24c47cfb9988899"
   },
-  "combined_sha256": "58daa472b9d2c6a91188acef00ba5a30621695a5fd44ee7cc50dfd872df440b0",
+  "combined_sha256": "0e99ab84fc1723479a525be21e0360adc12effcce7ac5bf0f9d799210d9858b0",
   "combined_method": "sha256 of the UTF-8 text formed by one line per file, '<sha256>  <relative path>\\n', sorted by path (the output format of `sha256sum`), excluding manifest.json",
   "question_set_source": {
     "path": "questions/v1",
@@ -59,7 +59,7 @@
   ],
   "canonical_file": {
     "path": "canonical.json",
-    "sha256": "abd49b5479e37d73d991f1090b137c638ab6f009edcf4b8a30775957c57c947d"
+    "sha256": "abf9e2509312605604310522ff41cbec640f7c0a2e9f1a6eaa9fdbbaac18ae63"
   },
   "verify_with": "ledger verify-prereg v1"
 }

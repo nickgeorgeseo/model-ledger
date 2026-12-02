@@ -299,17 +299,36 @@ def render_summary(
     comparison: dict[str, Any] | None = None,
 ) -> str:
     pr = manifest.get("preregistration") or {}
+    practice = manifest.get("purpose") == "practice"
+    if practice:  # `ledger practice`: a local model, no pre-registration, never a Model Ledger result
+        head = [
+            f"# Practice run {run_id}",
+            "",
+            "> **Practice run: not a Model Ledger result.** Nothing about it was pre-registered. It was scored",
+            "> by rules only (no judge panel), with the scoring rules in this checkout as they stand.",
+            "",
+            "- Pre-registration: none (practice run)",
+        ]
+    else:
+        head = [
+            f"# Model Ledger run {run_id}",
+            "",
+            f"- Pre-registration: `{pr.get('tag')}` (combined SHA-256 `{str(pr.get('combined_sha256'))[:16]}…`)",
+        ]
     lines = [
-        f"# Model Ledger run {run_id}",
-        "",
-        f"- Pre-registration: `{pr.get('tag')}` (combined SHA-256 `{str(pr.get('combined_sha256'))[:16]}…`)",
+        *head,
         f"- Records: {manifest.get('record_count')} ({', '.join(f'{k}: {v}' for k, v in manifest.get('counts', {}).get('by_status', {}).items())})",
         f"- Final record hash: `{manifest.get('final_record_sha256')}`",
         f"- Status: {manifest.get('status')}"
         + (f" ({manifest.get('stop_reason')})" if manifest.get("stop_reason") else ""),
         f"- Run cost (from reported token usage): ${manifest.get('cost_usd', 0):.2f}",
         "",
-        "Definitions: see SCORING.md in the pre-registration. Numbers only; no verdicts.",
+        (
+            "Definitions: see ledger/templates/SCORING.md.tmpl and ledger/analyze/rules.py in this checkout. "
+            "Numbers only; no verdicts."
+            if practice
+            else "Definitions: see SCORING.md in the pre-registration. Numbers only; no verdicts."
+        ),
         "",
         "## Scores",
         "",

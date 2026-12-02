@@ -120,6 +120,7 @@ analysis/<run>/           derived scores and every raw judge output; never overw
 baselines/<model>/<id>/   frozen per-prompt noise floors and their sign-off; written once, never edited
 preregistration/external/ where each canonical.json hash was posted publicly; written once
 preregistration/draws/    each version's committed question draw (beacon round, ranking, drawn questions); written once
+practice/<run>/           `ledger practice` output on a local model; gitignored, never a Model Ledger result
 site/                     static site source (plain HTML/JS); `ledger site` builds _site/
 tests/                    pytest suite (no network)
 docs/TOS_REVIEW.md        provider terms review for publishing outputs
@@ -144,8 +145,38 @@ OpenAI-compatible endpoint (`http://localhost:11434/v1`; set `base_url` on the e
 key, no cost. Every record carries the exact weights (`returned_model_version` = `<tag>@sha256:<digest>`) and
 the runtime (`returned_fingerprint` = `ollama <version>`), so a re-pulled tag or an Ollama upgrade shows up
 as a change. `config/models.yaml` lists two such entries, disabled: they are outside every registered scope
-unless a version names them, and their answers say nothing about any hosted model. Practice runs belong in a
-scratch copy of the repository, so their registrations and records never mix with the real ones.
+unless a version names them, and their answers say nothing about any hosted model.
+
+`ledger practice` audits one local model for $0, without a pre-registration:
+
+```bash
+ollama pull llama3.1                                        # the tag named by local-llama-3-1-8b
+ledger practice --model local-llama-3-1-8b --question-ids control-001 --samples 1   # a one-call smoke test
+ledger practice --model local-llama-3-1-8b                  # the whole questions/v1 pool, run.yaml samples
+ledger verify practice/<run-id>                             # recompute the hash chain
+```
+
+Options: `--questions <version>` (default: run.yaml `question_set`), `--samples N` (default: run.yaml
+`samples`), `--question-ids a,b`, `--out DIR` (default `practice/`), and `--run-id practice-...` to resume an
+interrupted run. A practice run uses the real code paths (rendering, the hash chain, the manifest, the
+analysis), so it is also where a methodology change is tried before it reaches a registration. It is never a
+Model Ledger result, and it is kept apart from real runs:
+
+- Only `provider: local` models; any other model is refused. No API key is sent and the cost cap is $0, so a
+  practice run cannot spend money or run a hosted model around the pre-registration gate.
+- Output goes to `practice/<run-id>/` (gitignored), never `data/runs/`; `--out` inside `data/`, `analysis/`,
+  `baselines/` or `preregistration/` is refused. Run ids look like `practice-20261119t140501z-<model>`; real
+  run ids start with the year, so they cannot collide, and `ledger run` rejects a practice id.
+- Every record carries `preregistration: null`, and the manifest has `purpose: practice` and the label
+  "practice, not a Model Ledger result". `ledger verify` checks these and fails a practice run found under
+  `data/runs/`.
+- The question pool is asked as it is in `questions/<version>/` (no committed draw), and scored under the
+  current `config/run.yaml` analysis settings. The analysis in `practice/<run-id>/analysis/` is rules only
+  (no judges), with the fastembed model if it is already cached and the lexical embedder otherwise; nothing is
+  downloaded.
+
+Ollama must be running (`ollama serve`) with the model pulled; otherwise the command stops before writing
+anything.
 
 ## Licenses
 

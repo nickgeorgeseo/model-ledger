@@ -160,6 +160,51 @@ def _derived_baseline_n(questions, models, run_cfg, version) -> int:
     return int(design(run_cfg["analysis"]["baseline"], max(bounds.values(), default=0) or 1)["n_required"])
 
 
+# --- practice -----------------------------------------------------------------------------------
+def cmd_practice(a: argparse.Namespace) -> int:
+    from .practice import PRACTICE_LABEL, PracticeError, run_practice
+
+    try:
+        res = run_practice(
+            a.model,
+            questions_version=a.questions,
+            samples=a.samples,
+            question_ids=[x.strip() for x in a.question_ids.split(",") if x.strip()]
+            if a.question_ids
+            else None,
+            out=Path(a.out) if a.out else None,
+            run_id=a.run_id,
+        )
+    except PracticeError as e:
+        _err(str(e))
+        return 2
+    m = res["manifest"]
+
+    def shown(p: Path | None) -> str | None:
+        if p is None:
+            return None
+        try:
+            return str(p.relative_to(Path.cwd()))
+        except ValueError:
+            return str(p)
+
+    print(
+        json.dumps(
+            {
+                **{k: m[k] for k in ("run_id", "label", "status", "record_count", "final_record_sha256")},
+                "run_dir": shown(res["run_dir"]),
+                "analysis": shown(res["analysis_dir"]),
+            },
+            indent=2,
+        )
+    )
+    print(
+        f"{PRACTICE_LABEL}. Check it with: ledger verify {shown(res['run_dir'])}",
+        file=sys.stderr,
+    )
+    return 0 if m["chain_ok"] else 1
+
+
 # --- verify -------------------------------------------------------------------------------------
 def cmd_verify(a: argparse.Namespace) -> int:
     from .verify import verify_run
@@ -751,6 +796,23 @@ def main(argv: list[str] | None = None) -> int:
         help="baseline collection run: N samples per prompt, N as registered (see `ledger baseline plan`)",
     )
     r.set_defaults(fn=cmd_run)
+
+    pc = sub.add_parser(
+        "practice",
+        help="practice run on one local Ollama model: $0, no pre-registration, never a Model Ledger result",
+        description="Run a question set against one local Ollama model (provider: local) without the "
+        "pre-registration gate. Records go to practice/<run-id>/ (gitignored), never data/runs/, followed by "
+        "the rules-only analysis. Hosted models are refused.",
+    )
+    pc.add_argument(
+        "--model", required=True, help="one model id with provider: local, e.g. local-llama-3-1-8b"
+    )
+    pc.add_argument("--questions", help="question-set version (default: run.yaml question_set)")
+    pc.add_argument("--samples", type=int, help="samples per prompt (default: run.yaml samples)")
+    pc.add_argument("--question-ids", help="comma-separated subset of question ids")
+    pc.add_argument("--out", help="directory for practice runs (default: practice/ in the repository)")
+    pc.add_argument("--run-id", help="resume an earlier practice run by its id (practice-...)")
+    pc.set_defaults(fn=cmd_practice)
 
     v = sub.add_parser("verify", help="recompute a run's hash chain and check its manifest")
     v.add_argument("paths", nargs="*")
