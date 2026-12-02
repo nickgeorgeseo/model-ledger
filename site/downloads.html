@@ -34,6 +34,27 @@
     box.append(L.el("h2", {}, `Pre-registration ${p.version}`), L.el("p", { class: "small muted" }, `${p.status} · tag ${p.tag} · combined `, L.el("code", {}, p.combined_sha256)),
       L.el("ul", {}, ["manifest.json", ...p.files].map((f) => L.el("li", {}, L.el("a", { href: `downloads/prereg/${p.version}/${f}` }, f)))));
   }
+  for (const p of index.preregistrations.filter((x) => x.external)) {
+    box.append(L.el("p", { class: "small muted" }, `${p.version}: canonical.json SHA-256 posted ${p.external.posted_date} at `,
+      /^https?:\/\//.test(p.external.where) ? L.el("a", { href: p.external.where, rel: "noopener" }, p.external.where) : p.external.where, " · ", L.el("a", { href: `downloads/prereg/external/${p.version}.json` }, "record")));
+  }
+  for (const p of index.preregistrations.filter((x) => x.draw)) {
+    const d = p.draw;
+    box.append(L.el("p", { class: "small muted" }, `${p.version}: ${d.selected_questions.length} questions drawn with drand ${d.network || ""} round ${d.round}${d.fallback_used ? ` (fallback for round ${d.round_target})` : ""}, ${d.round_time_utc} · `,
+      L.el("a", { href: d.record }, "draw record"), " · verify it yourself with ", L.el("a", { href: "downloads/prereg/tools/verify_draw.py", download: "" }, "verify_draw.py"),
+      " and ", L.el("a", { href: "downloads/prereg/tools/draw.py", download: "" }, "draw.py")));
+  }
+  if ((index.baselines || []).length) {
+    box.append(L.el("h2", {}, "Frozen baselines"), L.el("p", { class: "small muted" }, "Per-prompt noise floors. A baseline is never edited; a re-baseline is a new signed record and the old one stays here."));
+    for (const b of index.baselines) {
+      const s = b.signoff;
+      box.append(L.el("h3", {}, `${b.model_id} / ${b.baseline_id} `, L.el("span", { class: "tag" }, b.state)),
+        L.el("p", { class: "small muted" }, `N = ${b.design.n_required} per prompt · ${b.design.prompts} prompts · from run ${b.source_run.run_id} · signed by ${s.owner} on ${s.date}`
+          + (s.cause_understood === null ? "" : ` · cause of flagged drift understood: ${s.cause_understood ? "yes" : "no"}`) + ` · sha256 `, L.el("code", {}, b.baseline_sha256)),
+        L.el("p", { class: "small" }, `Reason: ${s.reason}`),
+        L.el("ul", {}, b.files.map((f) => L.el("li", {}, L.el("a", { href: f, download: "" }, f.split("/").slice(1).join("/"))))));
+    }
+  }
   if (!box.childNodes.length) box.append(L.el("p", { class: "empty" }, "Nothing published yet."));
 })();
 </script>

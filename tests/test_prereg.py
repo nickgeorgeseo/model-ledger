@@ -11,15 +11,7 @@ from ledger.cli import main
 from ledger.prereg import PreregError, gate, preregister, scoring_gate, verify_prereg
 from ledger.store import read_records, verify_file
 
-from .conftest import git
-
-GATE = dict(
-    selected_model_ids=["alpha-1", "beta-1"], samples=2, temperature=0.7, max_tokens=16000, system_prompt=None
-)
-
-
-def register(repo, version="pilot-v0", **kw):
-    return preregister(version, allow_unsigned=True, root=repo, log=lambda s: None, **kw)
+from .conftest import GATE, git, register
 
 
 def test_preregister_builds_commits_and_tags(repo):

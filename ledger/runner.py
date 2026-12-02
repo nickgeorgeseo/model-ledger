@@ -80,6 +80,7 @@ class RunOptions:
     retry_errors: bool = False
     allow_unpriced: bool = False
     skip_missing_keys: bool = False
+    purpose: str = "monthly"  # monthly | baseline (a baseline collection run: N samples per prompt)
     # Set by the pre-registration gate: {"version", "tag", "combined_sha256", "tag_commit"}.
     prereg_ref: dict[str, Any] | None = None
     data_dir: Path = field(default_factory=lambda: repo_root() / "data" / "runs")
@@ -273,6 +274,10 @@ class Runner:
             raise SystemExit(
                 f"invalid run id '{opts.run_id}': use YYYY-MM or YYYY-MM-<label>, e.g. 2026-11-pilot"
             )
+        if prior and prior.get("purpose", "monthly") != opts.purpose:
+            raise SystemExit(
+                f"run {opts.run_id} is a {prior.get('purpose', 'monthly')} run; resume it with the same purpose"
+            )
         if prior and prior.get("call_config") != call_config:
             raise SystemExit(
                 f"run {opts.run_id} already exists with different call settings {prior.get('call_config')}; "
@@ -391,6 +396,7 @@ class Runner:
             "manifest_version": 1,
             "run_id": opts.run_id,
             "label": opts.label or (prior or {}).get("label"),
+            "purpose": opts.purpose,
             "status": "complete" if complete else "incomplete",
             "stop_reason": self.stop_reason if not complete else None,
             "created_utc": (prior or {}).get("created_utc") or session["started_utc"],

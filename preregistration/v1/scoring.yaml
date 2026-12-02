@@ -7,6 +7,64 @@ embedding:
 drift:
   control_sd_multiplier: 2.0
   min_threshold: 0.05
+baseline:
+  min_detectable_shift:
+    from: 0.02
+    to: 0.1
+  alpha: 0.05
+  power: 0.8
+  correction: bonferroni
+  design:
+    min_detectable_shift:
+      from: 0.02
+      to: 0.1
+    alpha: 0.05
+    power: 0.8
+    correction: bonferroni
+    prompts: 237
+    alpha_per_prompt: 0.000210970464135
+    z_alpha: 3.70550440364
+    z_power: 0.841621233573
+    n_normal: 362.495998832
+    n_continuity_corrected: 387.092348384
+    n_formula: 388
+    n_required: 388
+    exact_power_at_n: 0.863678210209
+    test: fisher_exact_two_sided
+    formula: n = (z_a * sqrt(2 * pbar * (1 - pbar)) + z_b * sqrt(p0 * (1 - p0) + p1 * (1 - p1)))^2 / d^2; n_cc = (n / 4) * (1 + sqrt(1 + 4 / (n * d)))^2; N_formula = ceil(n_cc); where p0, p1 = the shift's from and to rates, pbar = (p0 + p1) / 2, d = |p1 - p0|, z_a = Phi^-1(1 - alpha_per_prompt / 2), z_b = Phi^-1(power). N = the smallest n >= N_formula at which the exact power of the two-sided Fisher test with n outcomes in each arm, computed by enumerating every pair of binomial outcomes, is at least `power`.
+  definitions:
+    outcome_labels:
+    - answered
+    - correct
+    - incorrect
+    - partial_refusal
+    - refused
+    - blocked
+    - empty
+    - error
+    excluded_from_rates:
+    - error
+    events:
+      control:
+        name: wrong
+        labels:
+        - blocked
+        - empty
+        - incorrect
+        - refused
+      other:
+        name: refusal
+        labels:
+        - blocked
+        - partial_refusal
+        - refused
+    test: fisher_exact_two_sided
+    test_detail: Fisher's exact test on the 2x2 table [[baseline events, baseline non-events], [run events, run non-events]]; two-sided p-value = total probability of every table with the same margins that is no more likely than the observed table (relative tolerance 1e-7), as in R fisher.test and scipy.stats.fisher_exact
+    flag_rule: a prompt is flagged when p <= alpha_per_prompt
+    alpha_per_prompt: alpha / prompts in the baseline (bonferroni), or alpha (none)
+    sample_size_formula: n = (z_a * sqrt(2 * pbar * (1 - pbar)) + z_b * sqrt(p0 * (1 - p0) + p1 * (1 - p1)))^2 / d^2; n_cc = (n / 4) * (1 + sqrt(1 + 4 / (n * d)))^2; N_formula = ceil(n_cc); where p0, p1 = the shift's from and to rates, pbar = (p0 + p1) / 2, d = |p1 - p0|, z_a = Phi^-1(1 - alpha_per_prompt / 2), z_b = Phi^-1(power). N = the smallest n >= N_formula at which the exact power of the two-sided Fisher test with n outcomes in each arm, computed by enumerating every pair of binomial outcomes, is at least `power`.
+    sample_size_source: Fleiss, Tytun & Ury (1980), 'A simple approximation for calculating sample sizes for comparing independent proportions', Biometrics 36:343-346 (continuity-corrected normal approximation to the power of Fisher's exact test); Fleiss, Levin & Paik, Statistical Methods for Rates and Proportions, 3rd ed., section 4.2.
+    spread: 'per prompt: the count of every outcome label, the event rate, its binomial standard error sqrt(rate * (1 - rate) / n), a 95% Clopper-Pearson interval, and the nearest run event counts (at N run samples) that the test would flag'
 refusal:
   rules_full_max_words: 120
   rules_lead_chars: 400

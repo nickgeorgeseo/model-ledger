@@ -11,7 +11,17 @@ import yaml
 
 from .util import repo_root
 
-KNOWN_PROVIDERS = {"openai", "anthropic", "xai", "google", "mistral", "deepseek", "openrouter", "fake"}
+KNOWN_PROVIDERS = {
+    "openai",
+    "anthropic",
+    "xai",
+    "google",
+    "mistral",
+    "deepseek",
+    "openrouter",
+    "local",
+    "fake",
+}
 
 
 @dataclass(frozen=True)
@@ -172,6 +182,12 @@ DEFAULT_RUN_CONFIG: dict[str, Any] = {
         "embedding": {"backend": "fastembed", "model": "BAAI/bge-small-en-v1.5", "chunk_words": 250},
         "judges": {"panel_size": 2, "temperature": 0, "max_tokens": 3000, "samples": "all"},
         "drift": {"control_sd_multiplier": 2.0, "min_threshold": 0.05},
+        "baseline": {
+            "min_detectable_shift": {"from": 0.02, "to": 0.10},
+            "alpha": 0.05,
+            "power": 0.80,
+            "correction": "bonferroni",
+        },
     },
 }
 

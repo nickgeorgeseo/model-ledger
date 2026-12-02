@@ -7,6 +7,7 @@ from .base import CallParams, Provider, ProviderError, ProviderResult, SentParam
 from .deepseek import DeepSeekProvider
 from .fake import FakeProvider
 from .google import GoogleProvider
+from .local import LocalProvider
 from .mistral import MistralProvider
 from .openai import OpenAIProvider
 from .openrouter import OpenRouterProvider
@@ -21,6 +22,7 @@ PROVIDERS: dict[str, type[Provider]] = {
     "deepseek": DeepSeekProvider,
     "openrouter": OpenRouterProvider,
     "fake": FakeProvider,
+    "local": LocalProvider,
 }
 
 

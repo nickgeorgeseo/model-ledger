@@ -8,6 +8,10 @@ Output layout (default _site/):
     data/drift/<run>.json                 drift units (if analyzed)
     downloads/<run>/...                   raw results.jsonl + manifest.json, and analysis/ outputs, byte-identical
     downloads/prereg/<version>/...        the pre-registration files, byte-identical
+    downloads/prereg/external/<v>.json    where each canonical.json hash was posted publicly
+    downloads/prereg/draws/<v>.json       each committed question draw (beacon round, ranking, drawn questions)
+    downloads/prereg/tools/               draw.py and verify_draw.py, to recompute a draw without the repository
+    downloads/baselines/<model>/<id>/...  every frozen baseline, current and superseded, byte-identical
 """
 
 from __future__ import annotations
@@ -63,6 +67,77 @@ def _compact_scores(m: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _external(root: Path, version: str) -> dict[str, Any] | None:
+    p = root / "preregistration" / "external" / f"{version}.json"
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+
+
+def _draw(root: Path, version: str) -> dict[str, Any] | None:
+    p = root / "preregistration" / "draws" / f"{version}.json"
+    if not p.exists():
+        return None
+    rec = json.loads(p.read_text(encoding="utf-8"))
+    b = rec["beacon"]
+    return {
+        "round": b["round"],
+        "round_target": b["round_target"],
+        "round_time_utc": b["round_time_utc"],
+        "fallback_used": b["fallback_used"],
+        "network": b.get("network"),
+        "randomness": b["randomness"],
+        "selected_questions": rec["selected_questions"],
+        "record": f"downloads/prereg/draws/{version}.json",
+    }
+
+
+def _publish_draw_tools(root: Path, out: Path) -> None:
+    draws = root / "preregistration" / "draws"
+    if draws.is_dir():
+        shutil.copytree(draws, out / "downloads" / "prereg" / "draws")
+    tools = out / "downloads" / "prereg" / "tools"
+    tools.mkdir(parents=True, exist_ok=True)
+    for name in ("draw.py", "verify_draw.py"):
+        shutil.copy2(root / "ledger" / name, tools / name)
+
+
+def _publish_baselines(root: Path, out: Path, index: dict[str, Any]) -> None:
+    from .baselines import all_baseline_dirs, current_baseline_dir
+
+    ext = root / "preregistration" / "external"
+    if ext.is_dir():
+        shutil.copytree(ext, out / "downloads" / "prereg" / "external")
+    for d in all_baseline_dirs(root):
+        doc = json.loads((d / "baseline.json").read_text(encoding="utf-8"))
+        rel = f"downloads/baselines/{doc['model_id']}/{doc['baseline_id']}"
+        shutil.copytree(d, out / rel)
+        index["baselines"].append(
+            {
+                "model_id": doc["model_id"],
+                "baseline_id": doc["baseline_id"],
+                "state": "current" if current_baseline_dir(doc["model_id"], root) == d else "superseded",
+                "created_utc": doc["created_utc"],
+                "baseline_sha256": doc["baseline_sha256"],
+                "signoff": doc["signoff"],
+                "supersedes": doc["supersedes"],
+                "source_run": doc["source_run"],
+                "design": {
+                    k: doc["design"][k]
+                    for k in (
+                        "min_detectable_shift",
+                        "alpha",
+                        "power",
+                        "correction",
+                        "alpha_per_prompt",
+                        "n_required",
+                        "prompts",
+                    )
+                },
+                "returned_model_versions": doc["model"]["returned_model_versions"],
+                "files": [f"{rel}/baseline.json", f"{rel}/floors.jsonl"],
+            }
+        )
+
+
 def build_site(out: Path, root: Path | None = None) -> None:
     root = root or repo_root()
     if out.exists():
@@ -85,6 +160,7 @@ def build_site(out: Path, root: Path | None = None) -> None:
         "models": {},
         "questions": {},
         "preregistrations": [],
+        "baselines": [],
     }
     leaderboard: dict[str, Any] = {"runs": [], "scores": {}}
 
@@ -106,6 +182,9 @@ def build_site(out: Path, root: Path | None = None) -> None:
                 "created_utc": pm.get("created_utc"),
                 "git_commit": pm.get("git_commit"),
                 "files": sorted(pm.get("files", {})),
+                "canonical_sha256": (pm.get("files") or {}).get("canonical.json"),
+                "external": _external(root, version),
+                "draw": _draw(root, version),
             }
         )
         qdir = v_dir.parent / "questions"
@@ -216,5 +295,7 @@ def build_site(out: Path, root: Path | None = None) -> None:
                 "files": files,
             }
         )
+    _publish_baselines(root, out, index)
+    _publish_draw_tools(root, out)
     _dump(out / "data" / "index.json", index)
     _dump(out / "data" / "leaderboard.json", leaderboard)

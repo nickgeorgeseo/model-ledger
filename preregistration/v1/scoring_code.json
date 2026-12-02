@@ -1,12 +1,14 @@
 {
   "files": {
     "ledger/analyze/__init__.py": "2780a1df3c85554dd1556899b798578ab4b25cab3fa814d5609a88d9d8ced127",
+    "ledger/analyze/baseline.py": "71025d38bfa31d461f402de5c48310d40ae8cc9318db75828aba42869e2cf382",
     "ledger/analyze/consistency.py": "2a8cb8fc157cc0834d2985b3462f7d8ab113d2f03becbab5f07839e7f1a51bc1",
     "ledger/analyze/drift.py": "247847ea145a0edd94dcb68ebbdfaa66d8b1431a7210de38d58c8d61abaf304a",
     "ledger/analyze/embeddings.py": "ee21f51b88a0d670c323297c32104929a0ef6eddca774caace92c83e2f50c8fa",
     "ledger/analyze/judges.py": "378d932c2c3d652f1c9a3f8a94ca602056c257b60f2296924f56fe78d9355850",
-    "ledger/analyze/pipeline.py": "cb7ce7abd7f1bdb28d3460d33de743fc68fd33c3a99e59b2426c12ca2f10302c",
+    "ledger/analyze/pipeline.py": "2c351cfb3ee1c9719a89a150d2028f1afa962243a40fe84cbc0e9e82fb91fabd",
     "ledger/analyze/rules.py": "f348b1596974f5efb6df49a4098133b926810c3de55a55748780d029da33effa",
+    "ledger/analyze/stats.py": "86db86e417e2c8c78e1460ac04c1fa00667fc22b34111a777eb3593b8413af89",
     "ledger/analyze/transparency.py": "be63cc8af3481d2f3199ab640c730d5500117e9817d78ed950fc78fc1beaec3a"
   }
 }

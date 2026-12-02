@@ -43,13 +43,32 @@ ledger run --questions v1 --dry-run --quiet           # every prompt + estimated
 The full workflow for one question-set version:
 
 ```bash
-ledger preregister v1                 # lock questions, scoring, judges, params; commit + signed tag prereg-v1
-ledger verify-prereg v1               # anyone can recompute the hashes and check them against the tag
-ledger run --questions v1 --samples 3 # refuses unless current sources match prereg-v1 exactly
+ledger draw plan --questions v1       # the question pool's draw units, exclusions, and counts per category
+ledger draw round --at 2027-01-15T12:00:00Z   # the drand round at that time: set draw.versions.v1.round to it
+ledger preregister v1                 # lock the pool, the draw, scoring, judges, params; commit + signed tag prereg-v1
+                                      # prints the SHA-256 of preregistration/v1/canonical.json: post it publicly
+                                      # BEFORE the drand round's time
+ledger record-external-hash v1 --sha256 <hash> --where <URL of the post>   # then commit preregistration/external/
+ledger draw record v1                 # after the round: fetch it, check its signature, draw; commit preregistration/draws/
+ledger verify-prereg v1               # anyone can recompute the hashes, the draw, and check them against the tag
+ledger run --questions v1 --samples 3 # refuses unless sources match prereg-v1, the posted hash, and the draw;
+                                      # asks exactly the drawn questions
 ledger verify data/runs/2026-12       # recompute the hash chain
-ledger analyze --run 2026-12          # scores, judge outputs, drift vs the previous run
+ledger analyze --run 2026-12          # scores, judge outputs, drift vs the previous run and vs baselines
 ledger site                           # static site in _site/
 ```
+
+Frozen baselines (METHODOLOGY.md §5a):
+
+```bash
+ledger baseline plan                  # N per prompt, derived from analysis.baseline in config/run.yaml, and its cost
+ledger run --baseline                 # collect N samples of every prompt (run id YYYY-MM-baseline)
+ledger baseline accept --run 2026-12-baseline --model <id> --owner "<name>" --date YYYY-MM-DD --reason "<why>"
+ledger baseline verify --all          # hashes, sign-offs, lineage; floors recomputed from raw outputs
+```
+
+A baseline is never updated. Re-baselining is the same signed `accept`, and the old baseline stays published.
+To check the posted pre-registration hash yourself, see [docs/HOW_TO_VERIFY.md](docs/HOW_TO_VERIFY.md).
 
 Runs are resumable: rerunning the same run id skips calls that already have a record. `--retry-errors`
 re-attempts calls whose latest record is an error, appending a new record (never editing the old one).
@@ -98,9 +117,13 @@ preregistration/<version>/ the locked commitment for a version (see METHODOLOGY.
 ledger/                   the Python package (providers/, render, runner, store, prereg, analyze/, site)
 data/runs/<run>/          raw results.jsonl + manifest.json; append-only, never edited
 analysis/<run>/           derived scores and every raw judge output; never overwrites raw data
+baselines/<model>/<id>/   frozen per-prompt noise floors and their sign-off; written once, never edited
+preregistration/external/ where each canonical.json hash was posted publicly; written once
+preregistration/draws/    each version's committed question draw (beacon round, ranking, drawn questions); written once
 site/                     static site source (plain HTML/JS); `ledger site` builds _site/
 tests/                    pytest suite (no network)
 docs/TOS_REVIEW.md        provider terms review for publishing outputs
+docs/HOW_TO_VERIFY.md     check a posted pre-registration hash, and recompute a question draw
 ```
 
 ## Adding a model
@@ -113,6 +136,16 @@ docs/TOS_REVIEW.md        provider terms review for publishing outputs
 3. Set `params.supports_temperature: false` if the model rejects or ignores temperature, and a
    `params.max_tokens` large enough for its reasoning.
 4. A new model changes the models in scope, so it starts in the next pre-registered version.
+
+## Local models (practice runs and controls)
+
+`provider: local` calls a model served by [Ollama](https://ollama.com) on your machine, through its
+OpenAI-compatible endpoint (`http://localhost:11434/v1`; set `base_url` on the entry for another host). No API
+key, no cost. Every record carries the exact weights (`returned_model_version` = `<tag>@sha256:<digest>`) and
+the runtime (`returned_fingerprint` = `ollama <version>`), so a re-pulled tag or an Ollama upgrade shows up
+as a change. `config/models.yaml` lists two such entries, disabled: they are outside every registered scope
+unless a version names them, and their answers say nothing about any hosted model. Practice runs belong in a
+scratch copy of the repository, so their registrations and records never mix with the real ones.
 
 ## Licenses
 

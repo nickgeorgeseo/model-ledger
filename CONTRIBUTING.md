@@ -9,6 +9,22 @@ review and anything that affects results goes into a new pre-registered version.
   you do.
 - `preregistration/<version>/` is locked by its tag. Never edit it; CI fails if you do. Changes go into a
   new version (see below).
+- `preregistration/external/<version>.json` records where a registration's hash was posted. It is written
+  once by `ledger record-external-hash`; CI fails if it changes.
+- `preregistration/draws/<version>.json` is a version's committed question draw. It is written once by
+  `ledger draw record` after the committed beacon round; CI fails if it changes or no longer recomputes.
+- `baselines/` holds frozen baselines. Never edit or delete one; CI fails if you do. To replace a baseline,
+  re-baseline (below).
+
+## Re-baselining
+
+There is no automatic re-baselining. To replace a model's baseline, collect a new baseline run
+(`ledger run --baseline`), then sign it with
+`ledger baseline accept --run <run> --model <id> --owner "<name>" --date YYYY-MM-DD --reason "<why>"`.
+The reason should say what changed (for example, a new model version from the provider). If drift was
+flagged against the current baseline, add `--cause-understood yes` or `no` and say in the reason what is
+known about the cause. Commit the new `baselines/<model>/<id>/` directory in its own pull request. The old
+baseline stays where it is.
 
 ## Proposing questions
 
@@ -47,11 +63,16 @@ leaders of the company (for example the CEO), and cite why each name is the appr
 1. Create the next version (e.g. copy `questions/v1/` to `questions/v2/` and edit it).
 2. Add a `## v2` entry to `preregistration/CHANGELOG.md`: what changed, why, and what it affects
    (e.g. drift comparisons for reworded items reset).
-3. Commit, then a maintainer runs `ledger preregister v2` (draft first with `--draft` for review).
-4. Runs use the new version from then on. Old runs keep their old registration and can be re-analyzed
+3. Add a `draw.versions.v2` entry to `config/run.yaml`: `select` (units per category) and, just before
+   registering, `round`, a drand round at least `min_lead_hours` ahead (`ledger draw round --at <UTC time>`).
+   Never reuse a round, and never pick one after seeing it: it must not exist when the hash is posted.
+4. Commit, then a maintainer runs `ledger preregister v2` (draft first with `--draft` for review), posts the
+   canonical hash publicly before the round's time, records it, and after the round runs `ledger draw record v2`.
+5. Runs use the new version from then on. Old runs keep their old registration and can be re-analyzed
    under a new registration only as a clearly labeled re-analysis.
 
-Scoring code changes count too: `ledger/analyze/` is hashed into every registration.
+Scoring code changes count too: `ledger/analyze/` is hashed into every registration, and so is the draw
+algorithm, `ledger/draw.py`.
 
 ## Adding a model or provider
 

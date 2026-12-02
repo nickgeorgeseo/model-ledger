@@ -45,7 +45,13 @@ jobs:
         # version has no tag, or if questions/<version>/ no longer matches its registered copy.
         run: ledger verify-prereg --all
 
-      - name: Raw data is append-only
+      - name: Recompute every committed question draw (beacon signature, fallback rule, ranking, drawn questions)
+        run: ledger draw verify --all
+
+      - name: Verify every frozen baseline (hashes, sign-off, lineage, floors recomputed from raw outputs)
+        run: ledger baseline verify --all
+
+      - name: Raw data, baselines, external hash records, and draw records are write-once
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}

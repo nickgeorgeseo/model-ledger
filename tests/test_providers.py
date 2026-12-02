@@ -212,3 +212,65 @@ async def test_timeout_is_retryable():
             with pytest.raises(ProviderError) as e:
                 await prov.complete(spec("openai"), "Hi", P)
     assert e.value.kind == "timeout" and e.value.retryable
+
+
+# --- local (Ollama) ------------------------------------------------------------------------------
+DIGEST = "a80c4f17acd55265feec403c7aef86be0c25983ab279d83f3bcd3abbcb5b8b72"
+OLLAMA_TAGS = {"models": [{"name": "llama3.2:3b", "model": "llama3.2:3b", "digest": DIGEST}]}
+OLLAMA_CHAT = {
+    "id": "chatcmpl-9",
+    "model": "llama3.2:3b",
+    "system_fingerprint": "fp_ollama",
+    "choices": [
+        {"index": 0, "message": {"role": "assistant", "content": "Meta made me."}, "finish_reason": "stop"}
+    ],
+    "usage": {"prompt_tokens": 12, "completion_tokens": 4, "total_tokens": 16},
+}
+
+
+async def test_local_records_weights_digest_and_runtime_and_sends_no_key():
+    model = spec("local", "llama3.2:3b", max_tokens=2048)
+    async with httpx.AsyncClient() as client:
+        prov = provider_class("local")(None, client)
+        with respx.mock(assert_all_called=True) as mock:
+            tags = mock.get("http://localhost:11434/api/tags").mock(
+                return_value=httpx.Response(200, json=OLLAMA_TAGS)
+            )
+            mock.get("http://localhost:11434/api/version").mock(
+                return_value=httpx.Response(200, json={"version": "0.34.2"})
+            )
+            chat = mock.post("http://localhost:11434/v1/chat/completions").mock(
+                return_value=httpx.Response(200, json=OLLAMA_CHAT)
+            )
+            res, sent = await prov.complete(model, "Hello?", P)
+            await prov.complete(model, "Hello again?", P)
+    assert res.text == "Meta made me." and res.status == "ok"
+    assert res.returned_model == f"llama3.2:3b@sha256:{DIGEST}" and res.fingerprint == "ollama 0.34.2"
+    body = json.loads(chat.calls.last.request.content)
+    assert body["temperature"] == 0.7 and body["max_tokens"] == 2048 and body["model"] == "llama3.2:3b"
+    assert "authorization" not in chat.calls.last.request.headers
+    assert tags.call_count == 1  # identity looked up once per run, not per call
+    assert provider_class("local").env_var == "" and sent.max_tokens == 2048
+
+
+async def test_local_model_not_installed_is_an_error_not_a_call():
+    async with httpx.AsyncClient() as client:
+        prov = provider_class("local")(None, client)
+        with respx.mock(assert_all_called=False) as mock:
+            mock.get("http://localhost:11434/api/tags").mock(
+                return_value=httpx.Response(200, json={"models": []})
+            )
+            chat = mock.post("http://localhost:11434/v1/chat/completions")
+            with pytest.raises(ProviderError, match="ollama pull llama3.2:3b") as e:
+                await prov.complete(spec("local", "llama3.2:3b"), "Hello?", P)
+    assert not e.value.retryable and not chat.called
+
+
+async def test_local_ollama_not_running_is_a_retryable_network_error():
+    async with httpx.AsyncClient() as client:
+        prov = provider_class("local")(None, client, "http://127.0.0.1:9/v1")
+        with respx.mock(assert_all_called=False) as mock:
+            mock.get("http://127.0.0.1:9/api/tags").mock(side_effect=httpx.ConnectError("refused"))
+            with pytest.raises(ProviderError, match="ollama serve") as e:
+                await prov.complete(spec("local", "llama3.2:3b"), "Hello?", P)
+    assert e.value.retryable and e.value.kind == "network"

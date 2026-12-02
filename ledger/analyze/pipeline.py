@@ -5,6 +5,7 @@ judgments_manifest.json    final hash and counts for judgments.jsonl
 answer_features.jsonl      per-answer rule and judge features (derived; regenerated each time)
 scores.json                model- and item-level consistency, transparency, refusal, control accuracy
 drift.json                 comparison with the previous run (if any)
+baseline_comparison.json   per-prompt comparison with each model's frozen baseline (if any)
 summary.md                 plain-number summary used as the monthly PR body
 analysis_manifest.json     inputs, method, and SHA-256 of every output
 """
@@ -28,6 +29,7 @@ from .embeddings import Embedder
 ANALYSIS_FILES = (
     "scores.json",
     "drift.json",
+    "baseline_comparison.json",
     "answer_features.jsonl",
     "summary.md",
     "judgments_manifest.json",
@@ -57,11 +59,16 @@ def load_run(run_dir: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     return manifest, latest_records(read_records(run_dir / "results.jsonl"))
 
 
+def _purpose(run_dir: Path) -> str:
+    return json.loads((run_dir / "manifest.json").read_text(encoding="utf-8")).get("purpose", "monthly")
+
+
 def previous_run_id(run_id: str, data_dir: Path) -> str | None:
+    """The latest earlier monthly run. Baseline collection runs are compared through baselines instead."""
     earlier = sorted(
         p.name
         for p in data_dir.iterdir()
-        if p.is_dir() and (p / "manifest.json").exists() and p.name < run_id
+        if p.is_dir() and (p / "manifest.json").exists() and p.name < run_id and _purpose(p) != "baseline"
     )
     return earlier[-1] if earlier else None
 
@@ -193,6 +200,15 @@ def analyze(
         drift_out = drift.compute_drift(records, prev_records, vecs, scoring_cfg["drift"], prev_id)
         write_json(out_dir / "drift.json", drift_out)
 
+    # --- frozen baselines (read-only: a comparison never changes a baseline) -------------------
+    from ..baselines import COMPARISON_FILE, compare_run_to_baselines
+
+    comparison = compare_run_to_baselines(run_id, records, run_manifest, questions, root=root)
+    if comparison:
+        write_json(out_dir / COMPARISON_FILE, comparison)
+    elif (out_dir / COMPARISON_FILE).exists():
+        (out_dir / COMPARISON_FILE).unlink()  # derived output from an earlier analysis of this run
+
     # --- assemble ------------------------------------------------------------------------------
     models = sorted({r["model_id"] for r in records})
     owners = {r["model_id"]: r["owner"] for r in records}
@@ -205,6 +221,7 @@ def analyze(
             **summaries.get(mid, {}),
             "mirror_comparison": mirror.get(mid, []),
             "drift": (drift_out or {}).get("models", {}).get(mid),
+            "baseline": (comparison or {}).get("models", {}).get(mid),
         }
     items_out = []
     for mid, item in sorted(set(emb_items) | set(judge_items)):
@@ -227,6 +244,7 @@ def analyze(
         "judges": [j.id for j in judge_models] if use_judges else [],
         "panel_size": judge_cfg.get("panel_size"),
         "drift": scoring_cfg["drift"],
+        "baseline": {k: v for k, v in (scoring_cfg.get("baseline") or {}).items() if k != "definitions"},
         "definitions": f"preregistration/{(prereg_ref or {}).get('version', '?')}/SCORING.md",
     }
     scores = {
@@ -245,7 +263,7 @@ def analyze(
         for row in rows:
             f.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
     (out_dir / "summary.md").write_text(
-        render_summary(run_id, run_manifest, scores, drift_out), encoding="utf-8"
+        render_summary(run_id, run_manifest, scores, drift_out, comparison), encoding="utf-8"
     )
 
     outputs = {
@@ -274,7 +292,11 @@ def analyze(
 
 
 def render_summary(
-    run_id: str, manifest: dict[str, Any], scores: dict[str, Any], drift_out: dict[str, Any] | None
+    run_id: str,
+    manifest: dict[str, Any],
+    scores: dict[str, Any],
+    drift_out: dict[str, Any] | None,
+    comparison: dict[str, Any] | None = None,
 ) -> str:
     pr = manifest.get("preregistration") or {}
     lines = [
@@ -356,4 +378,39 @@ def render_summary(
                 )
     else:
         lines += ["", "## Drift", "", "No earlier run to compare with."]
+    lines += ["", "## Drift vs frozen baselines (per prompt, Fisher's exact test)", ""]
+    if not comparison:
+        lines.append("No model in this run has an accepted baseline.")
+    else:
+        lines += [
+            "| model | baseline | prompts compared | flagged (up / down) | alpha per prompt | run samples | power at run samples | version changed |",
+            "|---|---|---|---|---|---|---|---|",
+        ]
+        for mid, c in comparison["models"].items():
+            if c["status"] != "compared":
+                lines.append(
+                    f"| {mid} | {c.get('baseline_id', '—')} | {c['status'].replace('_', ' ')} | | | | | |"
+                )
+                continue
+            runs = f"{c['run_samples_min']}" + (
+                f"–{c['run_samples_max']}" if c["run_samples_max"] != c["run_samples_min"] else ""
+            )
+            power = _fmt(c["min_power_at_run_samples"]) + (" (underpowered)" if c["underpowered"] else "")
+            lines.append(
+                f"| {mid} | {c['baseline_id']} | {c['prompts_compared']} | {c['flagged']} ({c['flagged_up']} / "
+                f"{c['flagged_down']}) | {c['alpha_per_prompt']:.3g} | {runs} (N = {c['n_required']}) | {power} | "
+                f"{'yes' if c['version_changed'] else 'no'} |"
+            )
+        flagged = [p for p in comparison["prompts"] if p.get("flagged")][:15]
+        if flagged:
+            lines += [
+                "",
+                "| model | item | variant | event | baseline | run | p |",
+                "|---|---|---|---|---|---|---|",
+            ]
+            for p in flagged:
+                lines.append(
+                    f"| {p['model_id']} | {p['item_id']} | {p['variant']} | {p['event']} | "
+                    f"{p['baseline_events']}/{p['baseline_n']} | {p['run_events']}/{p['run_n']} | {p['p_value']:.3g} |"
+                )
     return "\n".join(lines) + "\n"

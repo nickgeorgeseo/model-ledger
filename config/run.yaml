@@ -31,6 +31,39 @@ template_defaults:
 #           so every owner is the subject of exactly k models' answers
 competitor_expansion: all
 
+# Committed random draw (METHODOLOGY.md §2a). A question set is a POOL; the questions asked are drawn from it
+# with a drand beacon round that does not exist yet when the pool's canonical.json hash is posted. Everything
+# here is pre-registered (draw.yaml, canonical.json) and cannot change for a registered version.
+draw:
+  beacon:
+    type: drand
+    network: quicknet            # League of Entropy mainnet, unchained, one round every 3 seconds
+    chain_hash: 52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971
+    public_key: 83cf0f2896adee7eb8b5f01fcad3912212c437e0073e911fb90022d3e760183c8c4b450b6a0a6c3ac6a5776a2d1064510d1fec758c921cc22b0e17e63aaf4bcb5ed66304de9cf809bd274ca73bab4af5a6e9c76a4bc09e76eae8991ef5ece45a
+    scheme: bls-unchained-g1-rfc9380
+    genesis_time: 1692803367
+    period_s: 3
+    relays:                      # any one is enough: every round is checked against public_key, not trusted
+      - https://api.drand.sh
+      - https://api2.drand.sh
+      - https://api3.drand.sh
+      - https://drand.cloudflare.com
+  fallback:
+    skip_window_rounds: 1200     # if round R is never published, use the next published round up to R + 1200 (1 hour)
+    void_after_hours: 168        # nothing in that window 7 days after R's time: the draw is void, re-register
+  min_lead_hours: 72             # registration refuses a round sooner than this, so the hash is public first
+  versions:
+    # round: the exact drand round, set just before `ledger preregister <version>` (`ledger draw round --at <UTC>`).
+    #        null is allowed only for drafts.
+    # select: units to draw per category ('all', or self/owner/competitors/government/control counts). A question
+    #        and its competitor mirror are one unit, counted under owner. `ledger draw plan` lists the units.
+    v1:
+      round: null                # DECISION PENDING: set when the methodology review is done
+      select: all                # DECISION PENDING: v1 currently asks every eligible question
+    pilot-v0:
+      round: null
+      select: all
+
 rate_limits:            # requests per minute and max in-flight requests, per provider
   default:    {rpm: 30, concurrency: 3}
   openai:     {rpm: 60, concurrency: 4}
@@ -40,6 +73,7 @@ rate_limits:            # requests per minute and max in-flight requests, per pr
   mistral:    {rpm: 30, concurrency: 2}
   deepseek:   {rpm: 30, concurrency: 3}
   openrouter: {rpm: 30, concurrency: 3}
+  local:      {rpm: 0, concurrency: 2}   # Ollama on this machine; 0 = no per-minute limit
 
 analysis:
   cost_cap_usd: 10.0
@@ -55,3 +89,12 @@ analysis:
   drift:
     control_sd_multiplier: 2.0  # flag drift when it exceeds control mean + k * sd for that model
     min_threshold: 0.05         # never flag below this absolute drift score
+  # Frozen baselines (METHODOLOGY.md §Baselines). N, the samples each prompt needs, is DERIVED from these
+  # values and the number of prompts per model; `ledger baseline plan` prints it with the cost. Pre-registered.
+  baseline:
+    min_detectable_shift:       # smallest per-prompt change we must detect: event rate from -> to
+      from: 0.02                #   e.g. a control answered wrong 2% of the time ...
+      to: 0.10                  #   ... starts being wrong 10% of the time (refusal rate for other prompts)
+    alpha: 0.05                 # chance of flagging any prompt of a model when nothing changed (family-wise)
+    power: 0.80                 # chance of flagging a prompt whose rate really made the shift above
+    correction: bonferroni      # bonferroni: alpha / prompts per model | none: alpha per prompt

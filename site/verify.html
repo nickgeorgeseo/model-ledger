@@ -40,6 +40,28 @@ print("final hash", prev)  # compare with manifest.json final_record_sha256</pre
 find . -type f ! -name manifest.json | sed 's|^\./||' | LC_ALL=C sort | xargs sha256sum</pre>
   <p>The runner refuses to start if the current questions, scoring code, judges, or parameters differ from the registration in any byte.</p>
 
+  <h2>2a. The hash posted outside this site</h2>
+  <p>A git tag can be re-created, so before the first run the SHA-256 of one file, <code>preregistration/&lt;version&gt;/canonical.json</code> (every question and every scoring rule), is also posted publicly somewhere this project does not control. To check it:</p>
+  <ol>
+    <li>Download <code>canonical.json</code> for the version (below, or from the repository at tag <code>prereg-&lt;version&gt;</code>).</li>
+    <li>Hash it: <code>sha256sum canonical.json</code> (macOS: <code>shasum -a 256 canonical.json</code>; Windows: <code>certutil -hashfile canonical.json SHA256</code>).</li>
+    <li>Compare the result with the hash in the public post, whose link is in <code>preregistration/external/&lt;version&gt;.json</code>. Check that the post is dated before the first run.</li>
+  </ol>
+  <p>The runner refuses to start unless <code>canonical.json</code>, rebuilt from the current sources, matches the recorded posted hash.</p>
+
+  <h2>2b. The question draw</h2>
+  <p>Each version's question set is a pool. <code>canonical.json</code> also commits to a drand beacon round that did not exist when its hash was posted, and to the algorithm that turns that round's randomness into the questions asked. Nobody, including this project, could know or choose the questions before the round was published. To check a draw:</p>
+  <ol>
+    <li>Download <code>canonical.json</code>, the draw record (<code>preregistration/draws/&lt;version&gt;.json</code>), and the two tools <code>draw.py</code> and <code>verify_draw.py</code> into one folder (Downloads page).</li>
+    <li>Install the one dependency for the signature check: <code>pip install py_ecc</code>.</li>
+    <li>Run <code>python verify_draw.py --canonical canonical.json --draw &lt;version&gt;.json --expect-sha256 &lt;posted hash&gt; --online</code>. It checks that <code>draw.py</code> is the registered algorithm, that the round is the committed one (or the committed fallback), that its BLS signature verifies against the committed drand public key, and recomputes the ranking and every drawn question.</li>
+    <li>Check that the public post of the canonical hash is dated before the round's time, which the script prints.</li>
+  </ol>
+  <p>The browser check below recomputes the ranking and the drawn questions from the round's randomness, and checks that the randomness is the SHA-256 of its signature. It cannot check the BLS signature itself; <code>verify_draw.py</code> does.</p>
+
+  <h2>2c. Frozen baselines</h2>
+  <p>Drift is also tested per prompt against a frozen baseline collected with many samples. Each baseline's <code>baseline.json</code> carries <code>baseline_sha256</code>, the SHA-256 of its own canonical JSON without that field, and the SHA-256 of <code>floors.jsonl</code>; each re-baseline names the one it replaces by hash. <code>ledger baseline verify --all</code> checks the hashes, the sign-offs, and recomputes every floor from the raw outputs.</p>
+
   <h2>3. Verify in your browser</h2>
   <p class="small muted">This downloads the published files and recomputes everything locally with your browser's SHA-256. Nothing is sent anywhere.</p>
   <div id="checks"></div>
@@ -48,7 +70,8 @@ find . -type f ! -name manifest.json | sed 's|^\./||' | LC_ALL=C sort | xargs sh
   <pre class="block">git clone &lt;repository&gt; &amp;&amp; cd model-ledger
 pip install -e .
 ledger verify --all                  # every run's chain and manifest
-ledger verify-prereg --all --sources # every pre-registration, its tag, and that today's code still matches
+ledger verify-prereg --all --sources # every pre-registration, its tag, its posted hash, and that today's code still matches
+ledger baseline verify --all         # every frozen baseline: hashes, sign-off, lineage, floors recomputed from raw outputs
 git tag -v prereg-&lt;version&gt;          # the tag signature, if you have the signer's public key
 ledger run --questions &lt;version&gt; --dry-run   # see every prompt; add API keys and drop --dry-run to rerun</pre>
 </div></main>
@@ -86,20 +109,61 @@ ledger run --questions &lt;version&gt; --dry-run   # see every prompt; add API k
     } catch (e) { out(row, e.message, false); }
   }
 
+  const hex = (u8) => [...u8].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const unhex = (h) => new Uint8Array(h.match(/../g).map((x) => parseInt(x, 16)));
+  const sha = async (u8) => hex(new Uint8Array(await crypto.subtle.digest("SHA-256", u8)));
+
+  // Steps 3 and 4 of ledger/draw.py: key(u) = SHA-256(randomness || "model-ledger/draw/v1\n<version>\n<stratum>\n<unit>").
+  async function verifyDraw(canonical, version, canonSha) {
+    const rec = await L.json(`downloads/prereg/draws/${version}.json`);
+    const spec = canonical.draw, b = rec.beacon;
+    if (rec.canonical_sha256 !== canonSha) return { error: "the draw record names a different canonical.json" };
+    if (spec.algorithm !== "model-ledger/draw/v1") return { error: `unknown draw algorithm ${spec.algorithm}` };
+    const window = spec.fallback.skip_window_rounds, target = spec.beacon.round;
+    if (!(b.round === target || (b.round > target && b.round <= target + window))) return { error: `round ${b.round} is not the committed round ${target} or an allowed fallback` };
+    if ((await sha(unhex(b.signature))) !== b.randomness) return { error: "the round's randomness is not the SHA-256 of its signature" };
+    const seed = unhex(b.randomness), enc = new TextEncoder(), picked = [];
+    for (const s of Object.keys(spec.pool.strata).sort()) {
+      const keyed = [];
+      for (const u of spec.pool.strata[s]) {
+        const label = enc.encode(`${spec.algorithm}\n${version}\n${s}\n${u.unit}`);
+        const buf = new Uint8Array(seed.length + label.length); buf.set(seed); buf.set(label, seed.length);
+        keyed.push([await sha(buf), u]);
+      }
+      keyed.sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1].unit < y[1].unit ? -1 : 1));
+      for (const [, u] of keyed.slice(0, spec.select[s])) picked.push(...u.questions);
+    }
+    picked.sort();
+    if (JSON.stringify(picked) !== JSON.stringify(rec.selected_questions)) return { error: "recomputed drawn questions differ from the draw record" };
+    return { ok: `draw recomputed: ${picked.length} questions from drand round ${b.round} (${b.round_time_utc}); check the BLS signature with verify_draw.py` };
+  }
+
   async function verifyPrereg(p, row) {
     out(row, "checking…", true);
     try {
       const m = await L.json(`downloads/prereg/${p.version}/manifest.json`);
       const lines = [];
+      let canonBuf = null;
       for (const [path, want] of Object.entries(m.files).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
         const buf = await (await fetch(`downloads/prereg/${p.version}/${path}`, { cache: "no-cache" })).arrayBuffer();
         const got = [...new Uint8Array(await crypto.subtle.digest("SHA-256", buf))].map((b) => b.toString(16).padStart(2, "0")).join("");
         if (got !== want) return out(row, `${path} does not match its registered hash`, false);
+        if (path === "canonical.json") canonBuf = buf;
         lines.push(`${got}  ${path}\n`);
       }
       const combined = await L.sha256Hex(lines.join(""));
       if (combined !== m.combined_sha256) return out(row, "combined hash mismatch", false);
-      out(row, `${Object.keys(m.files).length} files verified · combined ${combined} · ${m.status} · created ${m.created_utc} · sources commit ${(m.git_commit || "").slice(0, 12)}. Confirm the tag ${m.tag} in the repository with git tag -v.`, true);
+      const canon = m.files["canonical.json"];
+      const ext = p.external;
+      if (canon && ext && ext.sha256 !== canon) return out(row, `canonical.json is ${canon}, but the recorded public post says ${ext.sha256}`, false);
+      const posted = !canon ? "" : ext ? ` · canonical.json ${canon} matches the hash posted ${ext.posted_date} at ${ext.where} (open that post and compare)` : ` · canonical.json ${canon} (no public post recorded yet)`;
+      let drawn = "";
+      if (p.draw && canonBuf) {
+        const msg = await verifyDraw(JSON.parse(new TextDecoder().decode(canonBuf)), p.version, canon);
+        if (msg.error) return out(row, msg.error, false);
+        drawn = ` · ${msg.ok}`;
+      }
+      out(row, `${Object.keys(m.files).length} files verified · combined ${combined} · ${m.status} · created ${m.created_utc} · sources commit ${(m.git_commit || "").slice(0, 12)}${posted}${drawn}. Confirm the tag ${m.tag} in the repository with git tag -v.`, true);
     } catch (e) { out(row, e.message, false); }
   }
 

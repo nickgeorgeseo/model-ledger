@@ -3,6 +3,8 @@
 prereg_version: v1
 question_set: v1
 samples: 3
+baseline_samples: 388
+baseline_prompts_per_model: 237
 temperature: 0.7
 max_tokens: 16000
 system_prompt: null
@@ -10,6 +12,7 @@ conversation: a fresh single-turn conversation for every call; nothing carried b
 governments:
 - the US government
 competitor_expansion: all
+question_selection: a committed random draw from the question pool (draw.yaml); the drawn questions are recorded once in preregistration/draws/v1.json and are the only questions asked
 models_in_scope:
 - id: openai-gpt-6-astra
   provider: openai

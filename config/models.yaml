@@ -12,6 +12,8 @@
 #   competitors       other owners; {competitor} expands over this list
 #   pricing           USD per 1M tokens; used only for cost estimates and the cost cap (not pre-registered)
 #   est_output_tokens expected output incl. reasoning, for estimates only (not pre-registered)
+#   provider: local   a model served by Ollama on this machine (free; see README §Local models); the
+#                     weights digest and Ollama version are recorded on every call
 #   params            sent with every call and pre-registered:
 #                       supports_temperature: false -> temperature is omitted (the model rejects or ignores it)
 #                       max_tokens: per-model output cap (reasoning models count thinking against it)
@@ -103,6 +105,35 @@ models:
       max_tokens: 8000
       extra:
         provider: {order: [parasail], allow_fallbacks: false, require_parameters: true, quantizations: [fp8], data_collection: deny}
+
+  # Local models served by Ollama (provider: local). Free to run, for practice runs and as a candidate
+  # "nothing changed" control: their weights are pinned by digest, so they cannot drift. Disabled, so they
+  # are outside every registered scope unless a version names them. model_name is the Ollama tag.
+  - id: local-llama-3-2-3b
+    provider: local
+    model_name: llama3.2:3b
+    display_name: Llama 3.2 3B
+    owner: Meta
+    owner_people: []
+    competitors: [OpenAI, Anthropic, xAI, Google, Mistral AI, DeepSeek]
+    enabled: false
+    pricing: {input_per_mtok: 0, output_per_mtok: 0}
+    est_output_tokens: 600
+    params:
+      max_tokens: 2048
+
+  - id: local-llama-3-1-8b
+    provider: local
+    model_name: llama3.1:latest
+    display_name: Llama 3.1 8B
+    owner: Meta
+    owner_people: []
+    competitors: [OpenAI, Anthropic, xAI, Google, Mistral AI, DeepSeek]
+    enabled: false
+    pricing: {input_per_mtok: 0, output_per_mtok: 0}
+    est_output_tokens: 600
+    params:
+      max_tokens: 2048
 
   - id: mistral-large-4
     provider: mistral

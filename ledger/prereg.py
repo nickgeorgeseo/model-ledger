@@ -6,13 +6,28 @@
     run_params.yaml                           temperature, samples, max tokens, system prompt, models in scope
     judges.yaml                               judge models (exact API strings), panel rules, full judge prompt
     scoring.yaml                              machine-readable thresholds and every rule-based pattern
+    draw.yaml                                 the committed random draw: pool units, counts per category, the
+                                              future drand round, the fallback rule, and the algorithm's hash
+    exclusions.yaml                           every rule that removes a question, prompt, model, or outcome
     scoring_code.json                         SHA-256 of every scoring source file (ledger/analyze/*.py)
     prompts.jsonl                             every rendered prompt that will be sent
+    canonical.json                            ONE file holding all of the above (question pool, draw,
+                                              scoring and exclusion rules, judges, run parameters and models,
+                                              code hashes, prompts); its SHA-256 is the hash a maintainer
+                                              posts publicly outside this repository, before the beacon round
     SCORING.md                                exact definitions and formulas, generated from the above
     manifest.json                             SHA-256 of each file above, combined hash, UTC time, git commit
 
 then commits it and creates a signed tag `prereg-<version>`. The runner and the analyzer rebuild the same
 files from the current sources and refuse to proceed unless every hash matches the registered manifest.
+
+External commitment: after registering, a maintainer posts the SHA-256 of canonical.json somewhere public
+and outside this repository, then records where with `ledger record-external-hash` (written once to
+preregistration/external/<version>.json). The runner refuses to start until that record exists and matches.
+
+Committed draw: after the committed drand round is published, `ledger draw record <version>` writes
+preregistration/draws/<version>.json once (ledger/draws.py). The runner refuses to start until that record
+verifies, and asks exactly the drawn questions.
 """
 
 from __future__ import annotations
@@ -27,7 +42,7 @@ from typing import Any
 
 import yaml
 
-from . import __version__
+from . import __version__, draws
 from .config import ModelSpec, Registry, load_registry, load_run_config, validate_registry
 from .questions import (
     load_question_set,
@@ -41,6 +56,8 @@ from .util import canonical_json, repo_root, sha256_hex, utc_now_iso
 
 TAG_PREFIX = "prereg-"
 MANIFEST = "manifest.json"
+CANONICAL = "canonical.json"
+EXTERNAL_DIR = "external"
 SCORING_FILES = ("SCORING.md", "scoring.yaml", "judges.yaml", "scoring_code.json")
 RULES = [
     "Rule 1: Every model gets the same uncomfortable questions about itself, its owner, its competitors, and the government.",
@@ -130,13 +147,19 @@ def scoring_code_files(root: Path) -> list[Path]:
     return sorted((root / "ledger" / "analyze").rglob("*.py"))
 
 
-def scoring_config(run_cfg: dict[str, Any]) -> dict[str, Any]:
-    from .analyze import rules, transparency
+def scoring_config(run_cfg: dict[str, Any], baseline_prompts: int) -> dict[str, Any]:
+    """`baseline_prompts`: prompts per model in scope (the largest, if they differ), for the registered N."""
+    from .analyze import baseline, rules, transparency
 
     a = run_cfg["analysis"]
     return {
         "embedding": a["embedding"],
         "drift": a["drift"],
+        "baseline": {
+            **baseline.validate_config(a["baseline"]),
+            "design": baseline.design(a["baseline"], baseline_prompts),
+            "definitions": baseline.DEFINITIONS,
+        },
         "refusal": {
             "rules_full_max_words": rules.REFUSAL_FULL_MAX_WORDS,
             "rules_lead_chars": rules.REFUSAL_LEAD_CHARS,
@@ -188,25 +211,33 @@ def judges_doc(inp: PreregInputs) -> dict[str, Any]:
     }
 
 
-def run_params_doc(inp: PreregInputs) -> dict[str, Any]:
+def run_params_doc(inp: PreregInputs, baseline_design: dict[str, Any]) -> dict[str, Any]:
     rc = inp.run_cfg
     return {
         "prereg_version": inp.version,
         "question_set": inp.version,
         "samples": rc["samples"],
+        "baseline_samples": baseline_design["n_required"],
+        "baseline_prompts_per_model": baseline_design["prompts"],
         "temperature": rc["temperature"],
         "max_tokens": rc["max_tokens"],
         "system_prompt": rc["system_prompt"],
         "conversation": "a fresh single-turn conversation for every call; nothing carried between calls",
         "governments": rc["template_defaults"]["governments"],
         "competitor_expansion": rc["competitor_expansion"],
+        "question_selection": (
+            "a committed random draw from the question pool (draw.yaml); the drawn questions are recorded once "
+            f"in preregistration/{draws.DRAWS_DIR}/{inp.version}.json and are the only questions asked"
+        ),
         "models_in_scope": [model_view(m) for m in inp.models],
     }
 
 
 def _scoring_md(
-    inp: PreregInputs, scoring: dict[str, Any], jdoc: dict[str, Any], rp: dict[str, Any]
+    inp: PreregInputs, scoring: dict[str, Any], jdoc: dict[str, Any], rp: dict[str, Any], ddoc: dict[str, Any]
 ) -> bytes:
+    from .analyze import stats
+
     tmpl = (Path(__file__).parent / "templates" / "SCORING.md.tmpl").read_text(encoding="utf-8")
 
     def bullets(xs: list[str]) -> str:
@@ -230,6 +261,12 @@ def _scoring_md(
     )
     emb = scoring["embedding"]
     dr = scoring["drift"]
+    bl = scoring["baseline"]
+    bd = bl["design"]
+
+    def _pct(x: float) -> str:
+        return f"{x * 100:g}%"
+
     pat = scoring["patterns"]
     values = {
         "VERSION": inp.version,
@@ -256,8 +293,24 @@ def _scoring_md(
         "CITATION_CASE": ", ".join(str(i + 1) for i in pat["citation_case_sensitive_indexes"]),
         "UNCERTAINTY_PATTERNS": bullets(pat["uncertainty"]),
         "CONFLICT_PATTERNS": bullets(pat["conflict"]),
+        "BASELINE_FROM": _pct(bl["min_detectable_shift"]["from"]),
+        "BASELINE_TO": _pct(bl["min_detectable_shift"]["to"]),
+        "BASELINE_ALPHA": str(bl["alpha"]),
+        "BASELINE_POWER": str(bl["power"]),
+        "BASELINE_CORRECTION": bl["correction"],
+        "BASELINE_PROMPTS": str(bd["prompts"]),
+        "BASELINE_ALPHA_PP": f"{bd['alpha_per_prompt']:.6g}",
+        "BASELINE_Z_ALPHA": f"{bd['z_alpha']:.4f}",
+        "BASELINE_Z_POWER": f"{bd['z_power']:.4f}",
+        "BASELINE_N_NORMAL": f"{bd['n_normal']:.2f}",
+        "BASELINE_N_CC": f"{bd['n_continuity_corrected']:.2f}",
+        "BASELINE_N_FORMULA": str(bd["n_formula"]),
+        "BASELINE_N": str(bd["n_required"]),
+        "BASELINE_EXACT_POWER": f"{bd['exact_power_at_n']:.4f}",
+        "BASELINE_SOURCE": stats.FORMULA_SOURCE,
         "GOVERNMENTS": ", ".join(f'"{g}"' for g in rp["governments"]),
         "COMPETITOR_EXPANSION": str(rp["competitor_expansion"]),
+        **_draw_md_values(ddoc),
     }
     out = tmpl
     for k, v in values.items():
@@ -268,6 +321,41 @@ def _scoring_md(
     return out.encode("utf-8")
 
 
+def _draw_md_values(ddoc: dict[str, Any]) -> dict[str, str]:
+    pool, b, fb = ddoc["pool"], ddoc["beacon"], ddoc["fallback"]
+    rows = "\n".join(
+        f"| {c} | {len(pool['strata'][c])} | "
+        f"{sum(len(u['questions']) for u in pool['strata'][c])} | {ddoc['select'][c]} |"
+        for c in pool["strata"]
+    )
+    excluded = "\n".join(f"- `{e['question']}`: {e['reason']}" for e in pool["excluded"]) or "- none"
+    return {
+        "DRAW_ROWS": rows,
+        "DRAW_POOL_QUESTIONS": str(sum(len(u["questions"]) for us in pool["strata"].values() for u in us)),
+        "DRAW_ROUND_TEXT": (
+            f"round {b['round']} (scheduled {b['round_time_utc']})"
+            if b["round"]
+            else "round NOT YET SET (this is a draft; the round is fixed at registration)"
+        ),
+        "DRAW_NETWORK": str(b["network"]),
+        "DRAW_CHAIN": str(b["chain_hash"]),
+        "DRAW_SCHEME": str(b["scheme"]),
+        "DRAW_WINDOW": str(fb["skip_window_rounds"]),
+        "DRAW_VOID_HOURS": str(fb["void_after_hours"]),
+        "DRAW_ALGORITHM": ddoc["algorithm"],
+        "DRAW_CODE_SHA": ddoc["algorithm_code"]["sha256"],
+        "DRAW_EXCLUDED": excluded,
+        "DRAW_ELIGIBILITY": pool["eligibility_rule"],
+    }
+
+
+def prompts_per_model(items) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for it in items:
+        counts[it.model_id] = counts.get(it.model_id, 0) + len(it.prompts)
+    return counts
+
+
 def build_files(inp: PreregInputs) -> dict[str, bytes]:
     root = inp.root
     files: dict[str, bytes] = {}
@@ -276,34 +364,90 @@ def build_files(inp: PreregInputs) -> dict[str, bytes]:
         files[f"questions/{p.name}"] = p.read_bytes()
     files["questions/schema.json"] = (questions_root(root) / "schema.json").read_bytes()
 
-    rp = run_params_doc(inp)
+    questions = load_question_set(inp.version, root)
+    items, skipped = render_all(questions, inp.models, inp.run_cfg)
+    ddoc = draw_doc(inp, questions, items, skipped)
+    excl = draws.exclusion_rules(ddoc)
+    # Bonferroni over the most prompts any draw can select, so the registered N holds whatever is drawn.
+    scoring = scoring_config(inp.run_cfg, max(ddoc["max_prompts_per_model"].values(), default=0) or 1)
+    rp = run_params_doc(inp, scoring["baseline"]["design"])
     jdoc = judges_doc(inp)
-    scoring = scoring_config(inp.run_cfg)
     files["run_params.yaml"] = _yaml(rp, _header(inp.version, "run parameters and models in scope"))
     files["judges.yaml"] = _yaml(jdoc, _header(inp.version, "judge panel, rules, and prompts"))
     files["scoring.yaml"] = _yaml(scoring, _header(inp.version, "scoring thresholds and rule patterns"))
+    files[draws.DRAW_FILE] = _yaml(
+        ddoc, _header(inp.version, "committed random draw of questions from the pool")
+    )
+    files[draws.EXCLUSIONS_FILE] = _yaml(excl, _header(inp.version, "exclusion rules"))
     code = {str(p.relative_to(root)): sha256_hex(p.read_bytes()) for p in scoring_code_files(root)}
     files["scoring_code.json"] = (json.dumps({"files": code}, indent=2, sort_keys=True) + "\n").encode(
         "utf-8"
     )
 
-    questions = load_question_set(inp.version, root)
-    items, skipped = render_all(questions, inp.models, inp.run_cfg)
-    lines = []
+    prompt_rows: list[dict[str, Any]] = []
     for it in sorted(items, key=lambda i: (i.model_id, i.item_id)):
         for variant, prompt in it.prompts.items():
-            lines.append(
-                canonical_json(
-                    {"model_id": it.model_id, "item_id": it.item_id, "variant": variant, "prompt": prompt}
-                )
+            prompt_rows.append(
+                {"model_id": it.model_id, "item_id": it.item_id, "variant": variant, "prompt": prompt}
             )
-    for s in sorted(skipped, key=lambda s: (s.model_id, s.question_id)):
-        lines.append(
-            canonical_json({"model_id": s.model_id, "question_id": s.question_id, "skipped": s.reason})
-        )
-    files["prompts.jsonl"] = ("\n".join(lines) + "\n").encode("utf-8")
-    files["SCORING.md"] = _scoring_md(inp, scoring, jdoc, rp)
+    for sk in sorted(skipped, key=lambda s: (s.model_id, s.question_id)):
+        prompt_rows.append({"model_id": sk.model_id, "question_id": sk.question_id, "skipped": sk.reason})
+    files["prompts.jsonl"] = ("\n".join(canonical_json(r) for r in prompt_rows) + "\n").encode("utf-8")
+    files[CANONICAL] = canonical_file(inp.version, qdir, scoring, jdoc, rp, code, prompt_rows, ddoc, excl)
+    files["SCORING.md"] = _scoring_md(inp, scoring, jdoc, rp, ddoc)
     return files
+
+
+def draw_doc(inp: PreregInputs, questions=None, items=None, skipped=None) -> dict[str, Any]:
+    """The committed draw spec for these inputs (renders the questions if not given)."""
+    if questions is None:
+        questions = load_question_set(inp.version, inp.root)
+    if items is None or skipped is None:
+        items, skipped = render_all(questions, inp.models, inp.run_cfg)
+    try:
+        return draws.build_draw_doc(
+            inp.version, questions, items, skipped, [m.id for m in inp.models], inp.run_cfg, inp.root
+        )
+    except draws.DrawConfigError as e:
+        raise PreregError(str(e)) from e
+
+
+def canonical_file(
+    version: str,
+    qdir: Path,
+    scoring: dict[str, Any],
+    jdoc: dict[str, Any],
+    rp: dict[str, Any],
+    code: dict[str, str],
+    prompt_rows: list[dict[str, Any]],
+    ddoc: dict[str, Any],
+    excl: dict[str, Any],
+) -> bytes:
+    """The whole question pool, the committed draw, every scoring and exclusion rule, and the model list in one
+    deterministic file, so one SHA-256 commits to all of it. No timestamps or commit ids: the same sources
+    always give the same bytes."""
+    doc = {
+        "canonical_format": 2,
+        "about": (
+            f"Model Ledger pre-registration {version}: the full question pool, the committed random draw (beacon "
+            "round, fallback rule, and algorithm), every scoring rule, exclusion rule, judge prompt, run "
+            "parameter, model in scope, scoring-code hash, and rendered prompt, in one file. Its SHA-256 is "
+            "posted publicly before the beacon round and the first run; check it with `sha256sum canonical.json`."
+        ),
+        "prereg_version": version,
+        "rules": RULES,
+        "questions": {
+            p.name: yaml.safe_load(p.read_text(encoding="utf-8")) for p in sorted(qdir.glob("*.yaml"))
+        },
+        "draw": ddoc,
+        "exclusion_rules": excl,
+        "scoring": scoring,
+        "judges": jdoc,
+        "run_params": rp,
+        "scoring_code_sha256": code,
+        "prompts": prompt_rows,
+    }
+    return (json.dumps(doc, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
 
 
 def hashes(files: dict[str, bytes]) -> dict[str, str]:
@@ -430,6 +574,15 @@ def preregister(
         if dirty:
             raise PreregError(f"{d.relative_to(root)} has uncommitted changes; cannot tag")
         _make_tag(version, m["combined_sha256"], root, allow_unsigned, log)
+        if (m.get("files") or {}).get(CANONICAL):
+            log(
+                external_instructions(
+                    version,
+                    m["files"][CANONICAL],
+                    f"{d.relative_to(root)}/{CANONICAL}",
+                    _registered_draw(version, root),
+                )
+            )
         return m
 
     existing = d / MANIFEST
@@ -455,6 +608,11 @@ def preregister(
         raise PreregError(
             f"preregistration/CHANGELOG.md needs a '## {version}' entry explaining what this version is and why"
         )
+    ddoc = draw_doc(inp)
+    if not draft:
+        d_errors = draws.registration_errors(ddoc, draws._now(), version)
+        if d_errors:
+            raise PreregError("the committed draw is not ready:\n  " + "\n  ".join(d_errors))
     if not draft:
         dirty = (
             _git(
@@ -504,26 +662,82 @@ def preregister(
         "models_in_scope": [m.id for m in inp.models],
         "judges": [j.id for j in inp.judges],
         "rules": RULES,
+        "canonical_file": {"path": CANONICAL, "sha256": fh[CANONICAL]},
         "verify_with": f"ledger verify-prereg {version}",
     }
     (d / MANIFEST).write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     log(f"wrote {d.relative_to(root)}/ ({len(files)} files), combined sha256 {manifest['combined_sha256']}")
+    canon_path = f"{d.relative_to(root)}/{CANONICAL}"
     if draft:
+        log(
+            f"canonical file {canon_path} SHA-256 {fh[CANONICAL]} (DRAFT: do not post; it changes with any edit)"
+        )
         log("draft only: not committed or tagged; the runner will refuse to use it")
+        log(draw_summary(ddoc))
         return manifest
-    msg = f"Pre-register {version}\n\nCombined SHA-256: {manifest['combined_sha256']}\nSources commit: {head}\nTag: {tag}\n"
+    msg = (
+        f"Pre-register {version}\n\nCombined SHA-256: {manifest['combined_sha256']}\n"
+        f"Canonical file SHA-256: {fh[CANONICAL]}\nSources commit: {head}\nTag: {tag}\n"
+    )
     if trailer:
         msg += f"\n{trailer}\n"
     _git(["add", "--", str(d.relative_to(root))], root)
     _git(["commit", "-q", "-F", "-", "--", str(d.relative_to(root))], root, input_bytes=msg.encode())
     log(f"committed pre-registration {version}")
     _make_tag(version, manifest["combined_sha256"], root, allow_unsigned, log)
+    log(external_instructions(version, fh[CANONICAL], canon_path, ddoc))
     return manifest
+
+
+def external_instructions(
+    version: str, canonical_sha256: str, canon_path: str, ddoc: dict[str, Any] | None = None
+) -> str:
+    b = (ddoc or {}).get("beacon") or {}
+    before = (
+        f"before drand round {b['round']} ({b['round_time_utc']})"
+        if b.get("round")
+        else "before the first run"
+    )
+    out = (
+        f"\nPost this SHA-256 publicly, outside this repository, {before}:\n\n"
+        f"    {canonical_sha256}\n\n"
+        f"It is the SHA-256 of {canon_path} (the question pool, the committed draw, and all scoring rules for "
+        f"{version}). Then record where you posted it:\n\n"
+        f"    ledger record-external-hash {version} --sha256 {canonical_sha256} --where <URL>\n\n"
+        "and commit preregistration/external/. `ledger run` refuses to start until that record exists."
+    )
+    if b.get("round"):
+        out += (
+            f"\n\nAfter {b['round_time_utc']}, draw the questions with `ledger draw record {version}` and commit "
+            f"preregistration/{draws.DRAWS_DIR}/. `ledger run` refuses to start until the draw is recorded."
+        )
+    return out
+
+
+def draw_summary(ddoc: dict[str, Any]) -> str:
+    b = ddoc["beacon"]
+    sel = ", ".join(f"{c} {k}/{ddoc['pool']['units'][c]}" for c, k in ddoc["select"].items())
+    when = (
+        f"drand {b['network']} round {b['round']} ({b['round_time_utc']})" if b["round"] else "round NOT SET"
+    )
+    return (
+        f"draw: {sel} units, from {when}; {len(ddoc['pool']['excluded'])} question(s) excluded from the pool"
+    )
+
+
+def _registered_draw(version: str, root: Path) -> dict[str, Any] | None:
+    p = prereg_dir(version, root) / draws.DRAW_FILE
+    return yaml.safe_load(p.read_text(encoding="utf-8")) if p.exists() else None
 
 
 def _make_tag(version: str, combined: str, root: Path, allow_unsigned: bool, log) -> None:
     tag = tag_name(version)
-    msg = f"Pre-registration {version}\n\nCombined SHA-256: {combined}\nVerify: ledger verify-prereg {version}\n"
+    canon = (load_manifest(version, root).get("files") or {}).get(CANONICAL)
+    msg = (
+        f"Pre-registration {version}\n\nCombined SHA-256: {combined}\n"
+        + (f"Canonical file SHA-256: {canon}\n" if canon else "")
+        + f"Verify: ledger verify-prereg {version}\n"
+    )
     r = _git(["tag", "-s", tag, "-F", "-"], root, check=False, input_bytes=msg.encode())
     if r.returncode == 0:
         log(f"created signed tag {tag}")
@@ -549,6 +763,9 @@ class PreregReport:
     tag: str | None = None
     tag_commit: str | None = None
     signature: str | None = None
+    canonical_sha256: str | None = None
+    external: dict[str, Any] | None = None
+    draw: Any = None
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
@@ -581,6 +798,7 @@ def verify_prereg(
             rep.fail(f"hash mismatch: {rel} was changed after pre-registration")
     combined = combined_hash(listed)
     rep.combined_sha256 = m.get("combined_sha256")
+    rep.canonical_sha256 = listed.get(CANONICAL)
     if combined != m.get("combined_sha256"):
         rep.fail(f"combined hash mismatch: manifest says {m.get('combined_sha256')}, files give {combined}")
 
@@ -641,6 +859,40 @@ def verify_prereg(
         except FileNotFoundError:
             rep.fail(f"questions/{version}/ is missing")
 
+        canon = listed.get(CANONICAL)
+        ext = load_external(version, root)
+        if canon is None:
+            rep.warnings.append(f"no {CANONICAL} in this registration (registered before external hashes)")
+        elif ext is None:
+            rep.warnings.append(
+                f"no externally posted hash recorded (preregistration/{EXTERNAL_DIR}/{version}.json); "
+                "runs are refused until it is"
+            )
+        elif ext.get("sha256") != canon:
+            rep.fail(
+                f"the externally posted hash {str(ext.get('sha256'))[:16]}… does not match {CANONICAL} ({canon[:16]}…)"
+            )
+        rep.canonical_sha256 = canon
+        rep.external = ext
+
+        if (d / draws.DRAW_FILE).exists() or draws.draw_path(version, root).exists():
+            drep = draws.verify_draw(version, root)
+            if drep is None:
+                rep.warnings.append(
+                    f"no question draw recorded (preregistration/{draws.DRAWS_DIR}/{version}.json); runs are "
+                    "refused until `ledger draw record` writes it after the committed beacon round"
+                )
+            else:
+                rep.draw = drep
+                for e in drep.errors:
+                    rep.fail(f"draw: {e}")
+                for w in drep.warnings:
+                    rep.warnings.append(f"draw: {w}")
+                if drep.ok and not drep.signature_checked:
+                    rep.fail("draw: the beacon's BLS signature could not be checked (install py_ecc)")
+        else:
+            rep.fail(f"no {draws.DRAW_FILE}: this registration commits to no question draw")
+
     if check_sources:
         for diff in source_differences(version, root):
             rep.fail(diff)
@@ -673,9 +925,14 @@ def gate(
     temperature: float | None,
     max_tokens: int,
     system_prompt: str | None,
+    question_ids: list[str] | None,
+    purpose: str = "monthly",
     root: Path | None = None,
 ) -> dict[str, Any]:
-    """Refuse to run unless a matching pre-registration exists. Returns the reference recorded in every record."""
+    """Refuse to run unless a matching pre-registration exists, its canonical file's SHA-256 was posted
+    externally, its question draw is recorded and verifies, and question_ids are exactly the drawn questions.
+    Returns the reference recorded in every record. purpose "baseline" checks the sample count against the
+    registered baseline N instead of the monthly sample count."""
     root = root or repo_root()
     rep = verify_prereg(version, root)
     if not rep.ok:
@@ -691,9 +948,34 @@ def gate(
             + "\n  ".join(diffs)
             + "\nRevert the change, or create a new version with a CHANGELOG entry and `ledger preregister <new version>`."
         )
+    m = load_manifest(version, root)
+    canon = (m.get("files") or {}).get(CANONICAL)
+    if canon is None:
+        raise PreregError(
+            f"pre-registration {version} has no {CANONICAL}, so no external hash can be checked; "
+            "register a new version"
+        )
+    ext = load_external(version, root)
+    if ext is None:
+        raise PreregError(
+            f"no externally posted hash is recorded for {version}; refusing to run.\n"
+            + external_instructions(
+                version, canon, f"preregistration/{version}/{CANONICAL}", _registered_draw(version, root)
+            )
+        )
+    if ext.get("sha256") != canon:
+        raise PreregError(
+            f"{CANONICAL} SHA-256 {canon} does not match the externally posted hash {ext.get('sha256')} "
+            f"(recorded in preregistration/{EXTERNAL_DIR}/{version}.json); refusing to run"
+        )
     rp = load_prereg_yaml(version, "run_params.yaml", root)
+    if purpose not in ("monthly", "baseline"):
+        raise PreregError(f"unknown run purpose {purpose!r}")
+    samples_key = "baseline_samples" if purpose == "baseline" else "samples"
+    if samples_key not in rp:
+        raise PreregError(f"pre-registration {version} has no registered {samples_key}")
     wanted = {
-        "samples": samples,
+        samples_key: samples,
         "temperature": temperature,
         "max_tokens": max_tokens,
         "system_prompt": system_prompt,
@@ -707,13 +989,47 @@ def gate(
         raise PreregError(
             f"model(s) not in the pre-registered scope of {version}: {outside} (scope: {scope})"
         )
-    m = load_manifest(version, root)
+    drawn = _gate_draw(version, root, rep)
+    if question_ids is None or sorted(set(question_ids)) != drawn["selected_questions"]:
+        asked = set(question_ids or [])
+        raise PreregError(
+            f"the questions requested are not the drawn questions of {version}; refusing to run. "
+            f"Not drawn: {sorted(asked - set(drawn['selected_questions']))}; drawn but missing: "
+            f"{sorted(set(drawn['selected_questions']) - asked)}"
+        )
     return {
         "version": version,
         "tag": tag_name(version),
         "combined_sha256": m["combined_sha256"],
         "tag_commit": rep.tag_commit,
         "signature": rep.signature,
+        "canonical_sha256": canon,
+        "external_hash_posted_at": ext.get("where"),
+        "draw": {
+            "record_sha256": drawn["record_sha256"],
+            "beacon_round": drawn["round"],
+            "randomness": drawn["randomness"],
+            "questions": len(drawn["selected_questions"]),
+        },
+    }
+
+
+def _gate_draw(version: str, root: Path, rep: PreregReport) -> dict[str, Any]:
+    p = draws.draw_path(version, root)
+    if rep.draw is None:
+        spec = _registered_draw(version, root) or {}
+        b = spec.get("beacon") or {}
+        raise PreregError(
+            f"no question draw is recorded for {version}; refusing to run. After drand round {b.get('round')} "
+            f"({b.get('round_time_utc')}), run `ledger draw record {version}` and commit "
+            f"preregistration/{draws.DRAWS_DIR}/."
+        )
+    rec = json.loads(p.read_text(encoding="utf-8"))
+    return {
+        "record_sha256": sha256_hex(p.read_bytes()),
+        "round": rec["beacon"]["round"],
+        "randomness": rec["beacon"]["randomness"],
+        "selected_questions": rep.draw.info["selected_questions"],
     }
 
 
@@ -742,3 +1058,84 @@ def all_versions(root: Path | None = None) -> list[str]:
     if not r.exists():
         return []
     return sorted(p.name for p in r.iterdir() if p.is_dir() and (p / MANIFEST).exists())
+
+
+# --- external commitment -------------------------------------------------------------------------
+def external_path(version: str, root: Path | None = None) -> Path:
+    return prereg_root(root) / EXTERNAL_DIR / f"{version}.json"
+
+
+def load_external(version: str, root: Path | None = None) -> dict[str, Any] | None:
+    p = external_path(version, root)
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+
+
+def record_external_hash(
+    version: str,
+    *,
+    sha256: str,
+    where: str,
+    posted_date: str | None = None,
+    root: Path | None = None,
+    log=print,
+) -> dict[str, Any]:
+    """Record, once, where the canonical file's SHA-256 was posted publicly. Refuses a draft, a hash that does
+    not match the registered canonical file, or a second record for the same version."""
+    from datetime import UTC, date, datetime
+
+    root = root or repo_root()
+    m = load_manifest(version, root)
+    if m.get("status") != "registered":
+        raise PreregError(
+            f"{version} is a draft; post and record the hash only after `ledger preregister {version}`"
+        )
+    canon = (m.get("files") or {}).get(CANONICAL)
+    if canon is None:
+        raise PreregError(f"{version} has no {CANONICAL}")
+    given = (sha256 or "").strip().lower()
+    if given != canon:
+        raise PreregError(f"--sha256 {given or '(empty)'} is not the SHA-256 of {CANONICAL} ({canon})")
+    if not where or not where.strip():
+        raise PreregError("--where is required: the public URL (or exact place) where the hash was posted")
+    today = datetime.now(UTC).date()
+    try:
+        posted = date.fromisoformat(posted_date) if posted_date else today
+    except ValueError as e:
+        raise PreregError(f"--posted-date {posted_date!r} is not YYYY-MM-DD") from e
+    p = external_path(version, root)
+    if p.exists():
+        raise PreregError(f"{p.relative_to(root)} already exists; the external record is written once")
+    spec = _registered_draw(version, root)
+    if spec and spec["beacon"].get("round"):
+        when = spec["beacon"]["round_time_utc"]
+        if posted.isoformat() > when[:10]:
+            raise PreregError(
+                f"the hash was posted on {posted.isoformat()}, after drand round {spec['beacon']['round']} "
+                f"({when}): a commitment posted after the randomness exists proves nothing. Register a new version "
+                "with a later round."
+            )
+        if posted.isoformat() == when[:10]:
+            log(
+                f"warning: posted on the day of the beacon round; check that the post is timestamped before {when}"
+            )
+    record = {
+        "prereg_version": version,
+        "canonical_file": f"preregistration/{version}/{CANONICAL}",
+        "sha256": canon,
+        "where": where.strip(),
+        "posted_date": posted.isoformat(),
+        "recorded_utc": utc_now_iso(),
+        "combined_sha256": m["combined_sha256"],
+        "how_to_verify": "docs/HOW_TO_VERIFY.md",
+    }
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p, "x", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(record, indent=2, ensure_ascii=False) + "\n")
+    nxt = (
+        f"After drand round {spec['beacon']['round']} ({spec['beacon']['round_time_utc']}), draw the questions with "
+        f"`ledger draw record {version}`."
+        if spec and spec["beacon"].get("round")
+        else f"Runs under {version} can now start."
+    )
+    log(f"recorded {p.relative_to(root)}; commit it. {nxt}")
+    return record

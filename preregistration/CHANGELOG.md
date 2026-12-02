@@ -14,6 +14,18 @@ Status: draft under methodology review, not yet registered.
   every owner.
 - Models in scope: the enabled flagship from each of OpenAI, Anthropic, xAI, Google, Meta, Mistral AI, and
   DeepSeek. Judges: one mid-tier model each from OpenAI, Anthropic, and Google, panel size 2.
+- Frozen baselines with per-prompt noise floors (SCORING.md §7): detect a 2% → 10% shift in the wrong-answer
+  or refusal rate of any prompt, alpha 0.05 family-wise per model (Bonferroni over 237 prompts), power 0.80,
+  Fisher's exact test. That gives N = 388 samples per prompt for a baseline run (`baseline_samples`).
+- `canonical.json`: every question and scoring rule in one file, whose SHA-256 is posted publicly before
+  the first run. Runs are refused until the posted hash is recorded and matches.
+- Committed random draw (METHODOLOGY.md §2a): the 40 questions are a pool, and the questions asked are drawn
+  from it with a drand quicknet round that is still in the future when the canonical hash is posted.
+  `canonical.json` now also holds the draw (pool units, counts per category, the round, the fallback rule,
+  and the SHA-256 of the algorithm `ledger/draw.py`) and every exclusion rule (`exclusions.yaml`).
+  `owner-002` is excluded from the pool because it renders for no model. Pending before registration: the
+  round number, and how many units to draw per category (the draft draws every eligible unit, so the
+  Bonferroni count stays 237 prompts and N = 388).
 
 ## pilot-v0
 
