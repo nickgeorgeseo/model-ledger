@@ -1,0 +1,3 @@
+# Pre-registration hashes (canonical.json, draw.py, the scoring code, question sets) are SHA-256 of the
+# exact bytes. Keep LF line endings on every platform, so a Windows checkout hashes the same as any other.
+* text=auto eol=lf

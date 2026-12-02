@@ -163,14 +163,17 @@ ledger run --questions &lt;version&gt; --dry-run   # see every prompt; add API k
         if (msg.error) return out(row, msg.error, false);
         drawn = ` · ${msg.ok}`;
       }
-      out(row, `${Object.keys(m.files).length} files verified · combined ${combined} · ${m.status} · created ${m.created_utc} · sources commit ${(m.git_commit || "").slice(0, 12)}${posted}${drawn}. Confirm the tag ${m.tag} in the repository with git tag -v.`, true);
+      const tagNote = m.status === "draft"
+        ? " Draft only: it is not registered, no tag exists, and no run may use it."
+        : ` Confirm the tag ${m.tag} in the repository with git tag -v.`;
+      out(row, `${Object.keys(m.files).length} files match this manifest · combined ${combined} · ${m.status} · created ${m.created_utc} · sources commit ${(m.git_commit || "").slice(0, 12)}${posted}${drawn}.${tagNote}`, true);
     } catch (e) { out(row, e.message, false); }
   }
 
   const list = L.el("div");
   for (const p of index.preregistrations) {
     const row = L.el("div", { class: "small" });
-    list.append(L.el("div", { class: "card" }, L.el("strong", {}, `Pre-registration ${p.version} `), L.el("span", { class: "tag" }, p.status), " ",
+    list.append(L.el("div", { class: "card" }, L.el("strong", {}, `Pre-registration ${p.version} `), L.el("span", { class: "tag" }, p.status === "draft" ? "draft · not registered" : p.status), " ",
       L.el("button", { onclick: () => verifyPrereg(p, row) }, "Verify"), row));
   }
   for (const r of index.runs.slice().reverse()) {

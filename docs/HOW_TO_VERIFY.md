@@ -27,8 +27,9 @@ recorded in `preregistration/draws/<version>.json`. To recompute it:
 
 1. **Get four files** into one empty folder: `canonical.json`, the draw record `<version>.json`, and the two
    tools `draw.py` and `verify_draw.py` (site Downloads, or `ledger/` at the tag).
-2. **Install the signature library:** `pip install py_ecc` (pure Python; add `certifi` if your Python
-   reports certificate errors).
+2. **Install the signature library** in Python 3.11 or newer: `pip install py_ecc` (pure Python; add
+   `certifi` if your Python reports certificate errors). The system Python on macOS is older, so use a
+   current one (for example from python.org or Homebrew).
 3. **Run:**
 
    ```bash
