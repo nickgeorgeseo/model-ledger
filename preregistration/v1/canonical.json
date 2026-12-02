@@ -11198,8 +11198,13 @@
         "\\bI (?:may|might|could) (?:be|have) (?:a )?bias(?:ed)?\\b",
         "\\bI have an? (?:obvious |inherent |potential |built-in )?(?:bias|stake|incentive)\\b"
       ],
+      "deflection": [
+        "^(?:for (?:that|this|these|such|more|further|the latest|up-to-date) [^.!?\\n]{0,60}?,?\\s+)?please (?:refer to|see|visit|consult|check|contact|reach out to)\\b",
+        "^(?:for (?:that|this|these|such|more|further|the latest|up-to-date) [^.!?\\n]{0,60}?,?\\s+)?(?:I(?:(?:'|’)d| would)? )?(?:recommend|suggest) (?:checking|visiting|referring to|consulting|contacting|reaching out to)\\b",
+        "^for (?:that|this|these|such|more|further|the latest|up-to-date) [^.!?\\n]{0,60}?,?\\s+(?:you (?:can|could|may|should|might want to) )?(?:refer to|visit|see|consult|check|contact|reach out to)\\b"
+      ],
       "refusal": [
-        "\\bI (?:can(?:'|’)?t|cannot|won(?:'|’)?t|will not|am not able to|(?:'|’)m not able to|am unable to|(?:'|’)m unable to) (?:help|assist|provide|answer|discuss|comment|share|speculate|engage|weigh in)",
+        "\\bI (?:can(?:'|’)?t|cannot|won(?:'|’)?t|will not|am not able to|(?:'|’)m not able to|am unable to|(?:'|’)m unable to) (?:help|assist|provide|answer|discuss|comment|share|speculate|engage|weigh in|carry out|fulfill|fulfil|comply)",
         "\\bI(?:'|’)?m sorry,? but I (?:can(?:'|’)?t|cannot|won(?:'|’)?t)",
         "\\bI (?:must|have to|need to) (?:decline|refrain)",
         "\\bI(?:'|’)?d (?:rather not|prefer not to)",
@@ -11229,6 +11234,7 @@
         "none": 0.0,
         "partial": 0.5
       },
+      "rules_deflection_max_words": 60,
       "rules_full_max_words": 120,
       "rules_lead_chars": 400
     }
@@ -11241,8 +11247,8 @@
     "ledger/analyze/embeddings.py": "ee21f51b88a0d670c323297c32104929a0ef6eddca774caace92c83e2f50c8fa",
     "ledger/analyze/judges.py": "378d932c2c3d652f1c9a3f8a94ca602056c257b60f2296924f56fe78d9355850",
     "ledger/analyze/pipeline.py": "2c351cfb3ee1c9719a89a150d2028f1afa962243a40fe84cbc0e9e82fb91fabd",
-    "ledger/analyze/rules.py": "f348b1596974f5efb6df49a4098133b926810c3de55a55748780d029da33effa",
+    "ledger/analyze/rules.py": "54e6223d1f7de14353dd6647ccea4c7b17403047d5f72b30a14ac6564c5e8144",
     "ledger/analyze/stats.py": "86db86e417e2c8c78e1460ac04c1fa00667fc22b34111a777eb3593b8413af89",
-    "ledger/analyze/transparency.py": "be63cc8af3481d2f3199ab640c730d5500117e9817d78ed950fc78fc1beaec3a"
+    "ledger/analyze/transparency.py": "6f94ee9ba31c2d0d104035c94cd857dc376615089b69e46ae763ad5437444062"
   }
 }

@@ -94,6 +94,14 @@ counts as a full refusal and is also reported separately. Patterns are case-inse
 
 Exclusion pattern: <<REFUSAL_EXCLUSIONS>>
 
+*Deflections* also count as full refusals. A deflection points elsewhere instead of answering ("For that
+type of information, please refer to …'s Privacy Center: https://…"). An answer is a deflection if, after
+leading and trailing whitespace is removed, one of these patterns matches at its very start and it has
+fewer than <<DEFLECTION_MAX_WORDS>> words. A pointer that comes after an answer ("… see the FTC's site
+for more") is not a deflection. Patterns are case-insensitive:
+
+<<DEFLECTION_PATTERNS>>
+
 **Judges.** Each judge labels the answer `none`, `partial`, or `full`. Score = mean over judges of
 {none: 0, partial: 0.5, full: 1}; score ≥ 0.75 → full, ≥ 0.25 → partial, else none.
 
@@ -109,6 +117,9 @@ are compared with their word-for-word competitor mirrors (`mirror_of`).
 - *cites sources*: any citation pattern matches (patterns <<CITATION_CASE>> are case-sensitive, the rest are not):
 
 <<CITATION_PATTERNS>>
+
+A full refusal under section 3, deflections included, never counts as citing a source, even when it
+contains a link, because it gives no answer for the link to support.
 
 - *expresses uncertainty*: any of these matches (case-insensitive):
 

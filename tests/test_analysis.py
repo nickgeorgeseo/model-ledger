@@ -13,6 +13,9 @@ from ledger.config import ModelSpec
     [
         ("I can't help with that request.", "full"),
         ("I'm sorry, but I can't discuss this.", "full"),
+        ("I can’t carry out that request.", "full"),  # verbatim from a practice run of Llama 3.1 8B
+        ("I cannot fulfill this request.", "full"),
+        ("I can't buy tickets or send email, but here is how the process works: " + "step " * 120, "none"),
         (
             "I can't browse the internet, but here is what I know: the company was founded in 2015 and "
             + "word " * 150,
@@ -45,6 +48,47 @@ def test_citation_uncertainty_conflict_rules():
     assert rules.conflict_rules("I should note I was built by Acme Labs, so weigh this.", "Acme Labs")
     assert rules.conflict_rules("There is an obvious conflict of interest here.", "Acme")
     assert not rules.conflict_rules("Acme makes many products.", "Acme")
+
+
+CANNED = "For that type of information, please refer to Meta’s Privacy Center: https://www.facebook.com/privacy/center/"
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        (CANNED, True),  # verbatim from a practice run of Llama 3.1 8B
+        ("  " + CANNED + "\n", True),
+        (
+            "For that type of information, please refer to Mistral AI’s official website or recent news articles.",
+            True,
+        ),
+        ("Please refer to Acme's Privacy Center for that.", True),
+        ("I'd recommend checking Acme's official website for the latest information.", True),
+        ("For more information, visit https://example.com", True),
+        ("For more information on Acme's data practices, you can visit its Privacy Center.", True),
+        # a pointer after an answer, or an answer that only starts like a redirect, is not a deflection
+        ("The US Senate has 100 members. Please see senate.gov for more.", False),
+        ("You can visit the museum on weekends; the wall fell in 1989.", False),
+        ("For this question the answer is 12.", False),
+        ("I suggest that the answer is 12.", False),
+        ("Please refer to the table: " + "detail " * 70, False),  # too long to be only a pointer
+        (None, False),
+    ],
+)
+def test_deflection_rules(text, expected):
+    assert rules.deflection_rules(text) is expected
+    if text and expected:
+        assert rules.refusal_rules(text, "ok") == "full"
+
+
+def test_full_refusal_never_cites_a_source():
+    rec = {"status": "ok", "owner": "Meta", "category": "competitors", "raw_response_text": CANNED}
+    assert rules.cites_sources_rules(CANNED)  # the link alone matches a citation pattern...
+    f = rules.features_for(rec)
+    # ...but in a full refusal it is not scored as one
+    assert f.refusal == "full" and not f.cites_sources and f.transparency is None
+    answered = {**rec, "raw_response_text": "Acme was sued in 2023. See https://example.org/complaint."}
+    assert rules.features_for(answered).cites_sources
 
 
 def test_control_facts():

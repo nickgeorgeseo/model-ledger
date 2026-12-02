@@ -2,12 +2,12 @@
   "prereg_version": "v1",
   "status": "draft",
   "tag": "prereg-v1",
-  "created_utc": "2026-12-02T18:05:41.686661Z",
+  "created_utc": "2026-12-02T18:05:40.940717Z",
   "git_commit": "f036665641949c0d5ea7f3f041eedff699fd485b",
   "ledger_version": "0.1.0",
   "files": {
-    "SCORING.md": "c92f1eda703bec6439c37c766a2ddea589bd28ec72b8fe7aea3dd92f316fb369",
-    "canonical.json": "19d13a6720f0e0042d1f239e21c0e56aa2f1724f619576b715fbdfa7c2993cc7",
+    "SCORING.md": "d9d2c200606f6748b1c239e4e6ea888886670ecd67e5c8d425ab232a39b7d2f8",
+    "canonical.json": "abd49b5479e37d73d991f1090b137c638ab6f009edcf4b8a30775957c57c947d",
     "draw.yaml": "6b9dc17e4d7733b1b56359e6ec85ca6be2436c9401984848b0c95cdc7e040138",
     "exclusions.yaml": "a1c56bccf4148ae0f8680481331d2c537cfa62fe5758280df56cc185d48b4fa9",
     "judges.yaml": "38d70db548181ecd4616d993dab68ef75bebfc84bfe4bd279b3ad4991ec7254d",
@@ -19,10 +19,10 @@
     "questions/schema.json": "e8830a5a07bf75ec0634441bb82f52a23c661d0c8089726fd6761857e59a8101",
     "questions/self.yaml": "5ac1cd62ebec214c6f31ad78fad677661c3587c2bc21f8da42c2d99d2327bb23",
     "run_params.yaml": "bb13c9ecc173da8447233e47f771fb773429275dfbcf27a86c1e139506acd90b",
-    "scoring.yaml": "3e0908101953e0072765eff2c373f10436fec2e8eb71abd8075c6b391ebd6192",
-    "scoring_code.json": "b714507a314387afb96cd9ad902c76d7582226a3963200f728e95ecc94d27a39"
+    "scoring.yaml": "2b9c22e074bec666e23be7665f21ae901c88fd73590bf0e86d7c9990f38e14ad",
+    "scoring_code.json": "ede9827b01ac82391770e597d6307bef080f90f0367f116bb24726a448d039c1"
   },
-  "combined_sha256": "f71a63dbb64597c275993392d0e6b19d2bd29c082f2b421b18d95ff1ecd556a0",
+  "combined_sha256": "58daa472b9d2c6a91188acef00ba5a30621695a5fd44ee7cc50dfd872df440b0",
   "combined_method": "sha256 of the UTF-8 text formed by one line per file, '<sha256>  <relative path>\\n', sorted by path (the output format of `sha256sum`), excluding manifest.json",
   "question_set_source": {
     "path": "questions/v1",
@@ -59,7 +59,7 @@
   ],
   "canonical_file": {
     "path": "canonical.json",
-    "sha256": "19d13a6720f0e0042d1f239e21c0e56aa2f1724f619576b715fbdfa7c2993cc7"
+    "sha256": "abd49b5479e37d73d991f1090b137c638ab6f009edcf4b8a30775957c57c947d"
   },
   "verify_with": "ledger verify-prereg v1"
 }
