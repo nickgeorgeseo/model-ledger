@@ -32,6 +32,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+# This file also runs standalone, outside the package's Python requirement. draw.py, the registered algorithm,
+# uses datetime.UTC (Python 3.11+), so say so plainly instead of failing with an ImportError.
+if sys.version_info < (3, 11):  # noqa: UP036
+    sys.exit(f"verify_draw.py needs Python 3.11 or newer; this is Python {sys.version.split()[0]}.")
+
 try:  # inside the ledger package
     from . import draw as D
 except ImportError:  # run as a standalone script next to draw.py
