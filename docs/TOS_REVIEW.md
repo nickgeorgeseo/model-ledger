@@ -53,6 +53,11 @@ with a note that it grants no rights the project does not hold.
 - Muse Wonder (Meta) terms, and the terms of OpenRouter's upstream hosts.
 - DeepSeek's parent terms of use, and whether API data is used for training.
 - Mistral's default training setting for the API.
+- `ledger watch` (added 2026-12-08) calls Claude through Claude Code on a person's own Pro or Max plan. Those
+  answers come under Anthropic's consumer terms, not the commercial API terms reviewed above, and were not
+  reviewed. Watch output is gitignored and private by default; review the consumer terms (including whether chats
+  may be used for training under the account's settings) before publishing any of it. Only the official CLI is
+  called; its login is never reused by this code.
 
 ## Sources
 

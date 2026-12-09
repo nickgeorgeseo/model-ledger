@@ -20,7 +20,7 @@ import httpx
 
 from . import RECORD_SCHEMA_VERSION, __version__
 from .calls import CallOutcome, CallPool, gather_or_cancel
-from .config import ModelSpec, Registry
+from .config import SUBSCRIPTION_PROVIDERS, ModelSpec, Registry
 from .limits import CostTracker, estimate_tokens
 from .providers import CallParams, provider_class
 from .questions import Question, question_set_fingerprint
@@ -40,6 +40,8 @@ from .util import (
 RUN_ID_RE = re.compile(r"^[0-9]{4}-[0-9]{2}(-[a-z0-9][a-z0-9-]*)?$")
 # Practice runs (`ledger practice`) start with a word, real runs with the year, so the two can never collide.
 PRACTICE_RUN_ID_RE = re.compile(r"^practice-[a-z0-9][a-z0-9-]*$")
+# Watch runs (`ledger watch`, a private drift check on a subscription) likewise start with their own word.
+WATCH_RUN_ID_RE = re.compile(r"^watch-[a-z0-9][a-z0-9-]*$")
 RESULTS_FILE = "results.jsonl"
 MANIFEST_FILE = "manifest.json"
 LINE_FORMAT = (
@@ -83,7 +85,10 @@ class RunOptions:
     allow_unpriced: bool = False
     skip_missing_keys: bool = False
     # monthly | baseline (a baseline collection run: N samples per prompt) | practice (`ledger practice`)
+    # | watch (`ledger watch`)
     purpose: str = "monthly"
+    # Make at most this many calls in this session (None: all); the rest stay to do, for a resume.
+    max_calls: int | None = None
     # Set by the pre-registration gate: {"version", "tag", "combined_sha256", "tag_commit"}.
     prereg_ref: dict[str, Any] | None = None
     data_dir: Path = field(default_factory=lambda: repo_root() / "data" / "runs")
@@ -261,10 +266,18 @@ class Runner:
             )
         if not models:
             raise SystemExit("no models to run")
+        personal = [m.id for m in models if m.provider in SUBSCRIPTION_PROVIDERS]
+        if personal and opts.purpose != "watch":
+            raise SystemExit(
+                f"{personal} run on a personal subscription: only `ledger watch` calls them, and their answers "
+                "are never a Model Ledger result"
+            )
 
         run_dir = opts.run_dir
         if opts.purpose == "practice":
             check_practice_target(opts)
+        elif opts.purpose == "watch":
+            check_watch_target(opts)
         elif not RUN_ID_RE.match(opts.run_id):
             raise SystemExit(
                 f"invalid run id '{opts.run_id}': use YYYY-MM or YYYY-MM-<label>, e.g. 2026-11-pilot"
@@ -301,8 +314,14 @@ class Runner:
                 t.attempt = int(prev.get("attempt", 0)) + 1
                 todo.append(t)
         random.Random(opts.run_id).shuffle(todo)  # interleave providers; deterministic per run id
+        to_do = len(todo)
+        now = ""
+        if opts.max_calls is not None and to_do > opts.max_calls:
+            todo = todo[: max(0, opts.max_calls)]
+            self.stop_reason = "max_calls"
+            now = f", {len(todo)} now (--max-calls)"
         self.out(
-            f"run {opts.run_id}: {len(tasks)} planned calls, {len(tasks) - len(todo)} already recorded, {len(todo)} to do"
+            f"run {opts.run_id}: {len(tasks)} planned calls, {len(tasks) - to_do} already recorded, {to_do} to do{now}"
         )
         session = {
             "started_utc": utc_now_iso(),
@@ -362,11 +381,23 @@ class Runner:
                     self.out(f"  {n}/{total} calls recorded, ${tracker.spent_usd:.2f} spent")
 
             await gather_or_cancel(worker(t) for t in todo)
-            self.stop_reason = pool.stop_reason
+            self.stop_reason = pool.stop_reason or self.stop_reason
         if self.stop_reason == "cost_cap":
             self.out(
                 f"cost cap ${opts.cost_cap_usd:.2f} reached: stopped cleanly after {counter['done']} calls"
             )
+        elif self.stop_reason in ("usage_limit", "auth"):
+            what = (
+                "the plan's usage limit was reached"
+                if self.stop_reason == "usage_limit"
+                else "sign-in failed"
+            )
+            self.out(
+                f"{what}: stopped after {counter['done']} calls. Resume later with the same run id "
+                "and --retry-errors."
+            )
+        elif self.stop_reason == "max_calls":
+            self.out(f"stopped after {counter['done']} calls (--max-calls); resume with the same run id")
         return counter["done"]
 
     # ------------------------------------------------------------------------------------------
@@ -456,6 +487,18 @@ def check_practice_target(opts: RunOptions) -> None:
     target = opts.run_dir.resolve()
     if target == real or real in target.parents:
         raise SystemExit(f"practice runs are never written under {real}")
+
+
+def check_watch_target(opts: RunOptions) -> None:
+    """A watch run never carries a pre-registration and is never written under data/runs/."""
+    if not WATCH_RUN_ID_RE.match(opts.run_id):
+        raise SystemExit(f"invalid watch run id '{opts.run_id}': use watch-<label>")
+    if opts.prereg_ref is not None:
+        raise SystemExit("a watch run cannot carry a pre-registration reference")
+    real = (repo_root() / "data" / "runs").resolve()
+    target = opts.run_dir.resolve()
+    if target == real or real in target.parents:
+        raise SystemExit(f"watch runs are never written under {real}")
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:

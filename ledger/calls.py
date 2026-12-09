@@ -15,6 +15,10 @@ from .limits import CostTracker, RateLimiter
 from .providers import CallParams, Provider, ProviderError, ProviderResult, SentParams, provider_class
 from .util import utc_now_iso
 
+# Failures every later call would hit too (a subscription's usage limit, a lost sign-in): the first one is
+# recorded, then the run stops instead of recording the same error for every remaining call.
+STOP_ON_ERROR_KIND = {"quota": "usage_limit", "auth": "auth"}
+
 
 @dataclass
 class CallOutcome:
@@ -111,6 +115,9 @@ class CallPool:
                 break
             retries += 1
             await asyncio.sleep(backoff_delay(attempt, self.run_cfg, err.retry_after))
+        if err is not None and err.kind in STOP_ON_ERROR_KIND and not self.stop.is_set():
+            self.stop_reason = STOP_ON_ERROR_KIND[err.kind]
+            self.stop.set()
         actual = 0.0
         if result and model.pricing:
             u = result.usage or {}

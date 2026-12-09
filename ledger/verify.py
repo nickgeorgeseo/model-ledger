@@ -39,6 +39,9 @@ def verify_run(run_dir: Path) -> dict[str, Any]:
     if m.get("purpose") == "practice" or str(m.get("run_id", "")).startswith("practice-"):
         _verify_practice(run_dir, m, rep.ok, out, fail)
         return out
+    if m.get("purpose") == "watch" or str(m.get("run_id", "")).startswith("watch-"):
+        _verify_watch(run_dir, m, rep.ok, out, fail)
+        return out
     pref = m.get("preregistration")
     if not pref:
         out["warnings"].append("run has no pre-registration reference")
@@ -64,19 +67,40 @@ def _verify_practice(run_dir: Path, m: dict[str, Any], chain_ok: bool, out: dict
     from .practice import PRACTICE_LABEL
     from .runner import PRACTICE_RUN_ID_RE
 
+    _verify_unregistered(run_dir, m, chain_ok, out, fail, "practice", PRACTICE_LABEL, PRACTICE_RUN_ID_RE)
+
+
+def _verify_watch(run_dir: Path, m: dict[str, Any], chain_ok: bool, out: dict[str, Any], fail) -> None:
+    """A watch run (`ledger watch`) is labelled as one everywhere and never stored with real runs."""
+    from .runner import WATCH_RUN_ID_RE
+    from .watch import WATCH_LABEL
+
+    _verify_unregistered(run_dir, m, chain_ok, out, fail, "watch", WATCH_LABEL, WATCH_RUN_ID_RE)
+
+
+def _verify_unregistered(
+    run_dir: Path,
+    m: dict[str, Any],
+    chain_ok: bool,
+    out: dict[str, Any],
+    fail,
+    purpose: str,
+    label: str,
+    id_re,
+) -> None:
     real = (repo_root() / "data" / "runs").resolve()
     if real in run_dir.resolve().parents:
-        fail(f"practice run stored under {real}: practice runs never belong with real runs")
-    if m.get("purpose") != "practice" or m.get("label") != PRACTICE_LABEL:
-        fail(f"manifest must have purpose 'practice' and label '{PRACTICE_LABEL}'")
-    if not PRACTICE_RUN_ID_RE.match(str(m.get("run_id", ""))):
-        fail(f"practice run id {m.get('run_id')!r} must start with 'practice-'")
+        fail(f"{purpose} run stored under {real}: {purpose} runs never belong with real runs")
+    if m.get("purpose") != purpose or m.get("label") != label:
+        fail(f"manifest must have purpose '{purpose}' and label '{label}'")
+    if not id_re.match(str(m.get("run_id", ""))):
+        fail(f"{purpose} run id {m.get('run_id')!r} must start with '{purpose}-'")
     if m.get("preregistration") is not None:
-        fail("a practice run must not carry a pre-registration reference")
+        fail(f"a {purpose} run must not carry a pre-registration reference")
     if chain_ok:
         recs = read_records(run_dir / "results.jsonl")
         if any(r.get("preregistration") is not None for r in recs):
-            fail("record(s) in a practice run carry a pre-registration reference")
+            fail(f"record(s) in a {purpose} run carry a pre-registration reference")
         if any(r.get("run_id") != m.get("run_id") for r in recs):
             fail("record(s) carry a different run id than the manifest")
-    out["warnings"].append(f"{PRACTICE_LABEL} (no pre-registration)")
+    out["warnings"].append(f"{label} (no pre-registration)")
