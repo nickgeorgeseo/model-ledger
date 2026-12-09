@@ -44,9 +44,17 @@ if log:
                             "env": sorted(k for k in os.environ if k.startswith(("ANTHROPIC_", "CLAUDE_CODE_USE_")))}) + "\n")
 limit = os.environ.get("FAKE_CLAUDE_LIMIT_AFTER")
 if limit is not None:
-    counter = os.environ["FAKE_CLAUDE_COUNTER"]
-    n = int(open(counter).read()) if os.path.exists(counter) else 0
-    open(counter, "w").write(str(n + 1))
+    # Calls run concurrently, so each takes a numbered ticket that only one process can create (O_EXCL);
+    # a read-then-write counter file races and can be read empty mid-write.
+    tickets = os.environ["FAKE_CLAUDE_COUNTER"]
+    os.makedirs(tickets, exist_ok=True)
+    n = 0
+    while True:
+        try:
+            os.close(os.open(os.path.join(tickets, str(n)), os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            break
+        except FileExistsError:
+            n += 1
     if n >= int(limit):
         print(json.dumps({"type": "result", "subtype": "success", "is_error": True,
                           "result": "You've hit your session limit · resets 5pm", "api_error_status": None}))
