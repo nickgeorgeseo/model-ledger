@@ -112,6 +112,7 @@ their own cap (`analysis.cost_cap_usd`).
 ```
 config/models.yaml        model registry (subjects and judges)
 config/run.yaml           temperature, samples, cost cap, rate limits, analysis settings
+config/watch.yaml         `ledger watch` panel and subscription models (not pre-registered)
 questions/<version>/      question sets; a version is frozen once pre-registered
 preregistration/<version>/ the locked commitment for a version (see METHODOLOGY.md §Pre-registration)
 ledger/                   the Python package (providers/, render, runner, store, prereg, analyze/, site)
@@ -121,6 +122,7 @@ baselines/<model>/<id>/   frozen per-prompt noise floors and their sign-off; wri
 preregistration/external/ where each canonical.json hash was posted publicly; written once
 preregistration/draws/    each version's committed question draw (beacon round, ranking, drawn questions); written once
 practice/<run>/           `ledger practice` output on a local model; gitignored, never a Model Ledger result
+watch/<run>/              `ledger watch` output on your own subscription; gitignored, never a Model Ledger result
 site/                     static site source (plain HTML/JS); `ledger site` builds _site/
 tests/                    pytest suite (no network)
 docs/TOS_REVIEW.md        provider terms review for publishing outputs
@@ -177,6 +179,59 @@ Model Ledger result, and it is kept apart from real runs:
 
 Ollama must be running (`ollama serve`) with the model pulled; otherwise the command stops before writing
 anything.
+
+## Watch: drift checks on your own subscription ($0)
+
+`ledger watch` asks a small fixed panel of prompts through a model you already pay for, then tells you whether
+the answers changed since your last watch run. Today it supports Claude through Claude Code, signed in with a
+Claude Pro or Max plan. Calls count against your plan's usage limits; nothing is billed. It is a private check
+for you, not a Model Ledger result.
+
+```bash
+ledger watch check                    # is `claude` installed and signed in with a subscription? what will a run ask? (no model call)
+ledger watch run                      # ask the panel, then compare with your previous watch run
+ledger watch run --max-calls 30       # spread a run over several sessions; resume with --run-id watch-...
+ledger watch report                   # re-compare the latest run (or --run X --against Y)
+ledger watch list                     # every watch run with its verdict
+ledger verify watch/<run-id>          # recompute the hash chain
+```
+
+The panel and the models live in [config/watch.yaml](config/watch.yaml): by default the neutral wording of every
+`questions/v1` question, two answers each (94 calls a run for Claude Sonnet 5.5). Add your own prompts under
+`custom_prompts`: drift on the questions you actually rely on a model for is usually what matters most. Opus 5.5
+is listed but off, since it uses more of your limits. Run it weekly, by hand or from a scheduler that runs as you
+(the `claude` CLI needs your login; set `LEDGER_CLAUDE_BIN` if `claude` is not on the scheduler's PATH).
+
+Each report gives one verdict per model, **changed** or **no change detected**, from two stratified permutation
+tests over the prompts both runs asked: are this run's answers less alike to last run's than to each other, and
+did refusals move? Both are Bonferroni-corrected across the report. Next to the verdict it shows, without a test,
+whether the model string, the Claude Code version, or the input tokens for the same prompts changed, and the
+prompts whose answers moved most, side by side. `report.md` and `report.json` are written into the run's folder.
+
+What it measures, and what it does not:
+
+- **The product, not the raw model.** Claude Code adds context of its own to every call (about 870 tokens in
+  version 2.1.337) that cannot be seen or switched off, and a Claude Code update can change answers by itself.
+  The CLI version is recorded on every answer, and the input-token count shows when the hidden context changes.
+  Numbers from a watch are not comparable with the API runs of the benchmark.
+- **Your setup is switched off.** Every call runs with `--safe-mode`, no tools, no settings, no MCP servers, an
+  empty system prompt, and an empty working directory, so your CLAUDE.md, plugins and hooks do not leak in.
+- **It cannot spend money.** API keys and other backends are removed from the CLI's environment, and a run is
+  refused unless `claude auth status` reports a claude.ai login. `ledger run` refuses subscription models, and
+  `ledger validate` rejects one in `config/models.yaml`.
+- **Usage limits stop a run cleanly.** The answer that hit the limit is recorded as an error, the run stops, and
+  `ledger watch run --run-id <id> --retry-errors` finishes it later.
+- **"No change detected" is not proof of no change**, and "changed" does not say why: a model update, a Claude
+  Code update, its hidden context, the date, and server-side changes all count. Enable the local reference model
+  in `config/watch.yaml` (pinned weights that cannot change) to check that the test stays quiet when nothing moves.
+- **Similarity is word overlap unless the embedding model is cached.** A watch never downloads anything. To
+  compare meaning instead, install the extra and cache the model once in a folder that lasts:
+  `pip install -e ".[embeddings]"`, `export FASTEMBED_CACHE_PATH=~/.cache/fastembed`, then
+  `python -c "from fastembed import TextEmbedding; TextEmbedding('BAAI/bge-small-en-v1.5')"`.
+
+Output goes to `watch/<run-id>/` (gitignored). Records carry `preregistration: null`, and the manifest has
+`purpose: watch` and the panel under `config.watch`. These answers come under your plan's consumer terms, which
+[docs/TOS_REVIEW.md](docs/TOS_REVIEW.md) has not reviewed, so keep them private unless you check those terms first.
 
 ## Licenses
 

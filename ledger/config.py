@@ -22,6 +22,9 @@ KNOWN_PROVIDERS = {
     "local",
     "fake",
 }
+# Providers that call a vendor's own app on a person's subscription. They run only under `ledger watch`
+# (config/watch.yaml), never in config/models.yaml, and are never a Model Ledger result.
+SUBSCRIPTION_PROVIDERS = frozenset({"claude_code"})
 
 
 @dataclass(frozen=True)
@@ -123,7 +126,12 @@ def validate_registry(reg: Registry) -> tuple[list[str], list[str]]:
         if m.id in seen:
             errors.append(f"duplicate model id: {m.id}")
         seen.add(m.id)
-        if m.provider not in KNOWN_PROVIDERS:
+        if m.provider in SUBSCRIPTION_PROVIDERS:
+            errors.append(
+                f"{m.id}: provider '{m.provider}' runs on a personal subscription; it belongs in "
+                "config/watch.yaml (`ledger watch`), not in the benchmark's registry"
+            )
+        elif m.provider not in KNOWN_PROVIDERS:
             errors.append(f"{m.id}: unknown provider '{m.provider}'")
         if m.enabled and m.pricing is None:
             warnings.append(f"{m.id}: no pricing; real runs will refuse it unless --allow-unpriced")

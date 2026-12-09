@@ -205,6 +205,120 @@ def cmd_practice(a: argparse.Namespace) -> int:
     return 0 if m["chain_ok"] else 1
 
 
+# --- watch --------------------------------------------------------------------------------------
+def _shown(p: Path | None) -> str | None:
+    if p is None:
+        return None
+    try:
+        return str(p.relative_to(Path.cwd()))
+    except ValueError:
+        return str(p)
+
+
+def cmd_watch_check(a: argparse.Namespace) -> int:
+    from .watch import WatchError, plan_watch, preflight
+
+    try:
+        plan = plan_watch(a.models, a.samples)
+        idents = asyncio.run(preflight(plan["models"]))
+    except WatchError as e:
+        _err(str(e))
+        return 2
+    wcfg = plan["config"]
+    print(
+        f"watch panel: questions/{wcfg.question_set}, wordings {wcfg.variants}, {len(wcfg.custom_prompts)} custom "
+        f"prompt(s), {plan['samples']} sample(s) per prompt"
+    )
+    for m in plan["models"]:
+        print(f"  {m.id}: {plan['calls'].get(m.id, 0)} calls per run; {idents[m.id]}")
+    print(
+        f"  total: {sum(plan['calls'].values())} calls per run, $0 (subscription calls count against your plan's "
+        "usage limits). No model was called."
+    )
+    return 0
+
+
+def cmd_watch_run(a: argparse.Namespace) -> int:
+    from .watch import REPORT_MD, WatchError, render_markdown, run_watch
+
+    try:
+        res = run_watch(
+            models=a.models,
+            samples=a.samples,
+            max_calls=a.max_calls,
+            run_id=a.run_id,
+            retry_errors=a.retry_errors,
+            out=Path(a.out) if a.out else None,
+            report=not a.no_report,
+        )
+    except WatchError as e:
+        _err(str(e))
+        return 2
+    m = res["manifest"]
+    if res["report"] is not None:
+        print(render_markdown(res["report"]))
+        print(f"report: {_shown(res['run_dir'] / REPORT_MD)}", file=sys.stderr)
+    status = m["status"] + (f" ({m['stop_reason']})" if m.get("stop_reason") else "")
+    print(
+        f"run {m['run_id']}: {m['record_count']} records, {status}. Check it with: ledger verify "
+        f"{_shown(res['run_dir'])}",
+        file=sys.stderr,
+    )
+    return 0 if m["chain_ok"] else 1
+
+
+def cmd_watch_report(a: argparse.Namespace) -> int:
+    from .watch import REPORT_MD, WatchError, list_runs, out_dir_for, render_markdown, write_report
+
+    try:
+        out_dir = out_dir_for(Path(a.out) if a.out else None)
+        runs = list_runs(out_dir)
+        if a.run:
+            run_dir = out_dir / a.run
+            if not (run_dir / "manifest.json").exists():
+                raise WatchError(f"no watch run {a.run} in {out_dir}")
+        elif runs:
+            run_dir = runs[-1]["dir"]
+        else:
+            raise WatchError(f"no watch runs in {out_dir} yet; start one with `ledger watch run`")
+        against = None
+        if a.against:
+            against = out_dir / a.against
+            if not (against / "manifest.json").exists():
+                raise WatchError(f"no watch run {a.against} in {out_dir}")
+        rep = write_report(run_dir, against, out_dir=out_dir)
+    except (WatchError, RuntimeError) as e:
+        _err(str(e))
+        return 2
+    print(render_markdown(rep))
+    print(f"report: {_shown(run_dir / REPORT_MD)}", file=sys.stderr)
+    return 0
+
+
+def cmd_watch_list(a: argparse.Namespace) -> int:
+    from .watch import REPORT_JSON, WatchError, list_runs, out_dir_for
+
+    try:
+        runs = list_runs(out_dir_for(Path(a.out) if a.out else None))
+    except WatchError as e:
+        _err(str(e))
+        return 2
+    if not runs:
+        print("no watch runs yet; start one with `ledger watch run`")
+        return 0
+    for r in runs:
+        m = r["manifest"]
+        verdicts = ""
+        rp = r["dir"] / REPORT_JSON
+        if rp.exists():
+            rep = json.loads(rp.read_text(encoding="utf-8"))
+            verdicts = ", ".join(f"{k}: {v['verdict']}" for k, v in (rep.get("models") or {}).items())
+            verdicts = verdicts or ("first run" if rep.get("previous_run") is None else "")
+        counts = ", ".join(f"{k} {v}" for k, v in (m.get("counts") or {}).get("by_model", {}).items())
+        print(f"{r['run_id']}  {m['status']:<10}  {counts}" + (f"  [{verdicts}]" if verdicts else ""))
+    return 0
+
+
 # --- verify -------------------------------------------------------------------------------------
 def cmd_verify(a: argparse.Namespace) -> int:
     from .verify import verify_run
@@ -813,6 +927,50 @@ def main(argv: list[str] | None = None) -> int:
     pc.add_argument("--out", help="directory for practice runs (default: practice/ in the repository)")
     pc.add_argument("--run-id", help="resume an earlier practice run by its id (practice-...)")
     pc.set_defaults(fn=cmd_practice)
+
+    wa = sub.add_parser(
+        "watch",
+        help="private drift checks on models you already subscribe to (Claude Code): $0, never a Model Ledger result",
+        description="Ask a small fixed panel of prompts through your own subscription (config/watch.yaml) and report "
+        "whether the answers changed since the last watch run. Output goes to watch/ (gitignored). API models are "
+        "refused, and no API key is ever used.",
+    )
+    wsub = wa.add_subparsers(dest="watch_cmd", required=True)
+    wc = wsub.add_parser(
+        "check", help="check the app is installed and signed in, and what a run asks; no model call"
+    )
+    wc.add_argument(
+        "--models", help="comma-separated watch model ids (default: enabled in config/watch.yaml)"
+    )
+    wc.add_argument("--samples", type=int)
+    wc.set_defaults(fn=cmd_watch_check)
+    wr = wsub.add_parser("run", help="collect a watch run, then compare it with the previous one")
+    wr.add_argument(
+        "--models", help="comma-separated watch model ids (default: enabled in config/watch.yaml)"
+    )
+    wr.add_argument("--samples", type=int, help="samples per prompt (default: config/watch.yaml samples)")
+    wr.add_argument(
+        "--max-calls", type=int, help="make at most this many calls now; resume later with --run-id"
+    )
+    wr.add_argument("--run-id", help="resume an earlier watch run by its id (watch-...)")
+    wr.add_argument(
+        "--retry-errors", action="store_true", help="re-attempt calls whose latest record is an error"
+    )
+    wr.add_argument(
+        "--no-report", action="store_true", help="collect only; compare later with `ledger watch report`"
+    )
+    wr.add_argument("--out", help="directory for watch runs (default: watch/ in the repository)")
+    wr.set_defaults(fn=cmd_watch_run)
+    wp = wsub.add_parser(
+        "report", help="compare a watch run with the previous one (or --against) and write its report"
+    )
+    wp.add_argument("--run", help="watch run id (default: the latest)")
+    wp.add_argument("--against", help="watch run id to compare with (default: the previous one)")
+    wp.add_argument("--out", help="directory for watch runs (default: watch/ in the repository)")
+    wp.set_defaults(fn=cmd_watch_report)
+    wl = wsub.add_parser("list", help="list watch runs, oldest first, with their verdicts")
+    wl.add_argument("--out", help="directory for watch runs (default: watch/ in the repository)")
+    wl.set_defaults(fn=cmd_watch_list)
 
     v = sub.add_parser("verify", help="recompute a run's hash chain and check its manifest")
     v.add_argument("paths", nargs="*")

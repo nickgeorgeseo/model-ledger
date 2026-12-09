@@ -15,3 +15,5 @@ _site/
 .cache/
 # `ledger practice` output: never a Model Ledger result, never committed
 practice/
+# `ledger watch` output: private, on your own subscription; never a Model Ledger result, never committed
+watch/

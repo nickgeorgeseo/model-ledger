@@ -1,0 +1,73 @@
+# `ledger watch`: private drift checks on models you already pay for through a subscription (README §Watch).
+# Nothing here is pre-registered, and a watch run is never a Model Ledger result: output goes to watch/
+# (gitignored). Only subscription providers (claude_code) and local Ollama models (local) are allowed, so a
+# watch never spends money. Edit freely; a change to the panel only affects prompts asked from then on, and the
+# report compares only prompts that both runs asked with identical wording.
+schema_version: 1
+
+# The panel: which questions, and which wordings of each, are asked on every run.
+question_set: v1
+question_ids: all            # or a list, e.g. [control-001, self-003, owner-001]
+variants: [neutral]          # neutral is enough to see drift; add lean_a, lean_b to triple the calls
+competitor_expansion: all    # every competitor listed on the model below; or an integer k (see config/run.yaml)
+samples: 2                   # answers per prompt per run; 2 or more let each run measure its own variation
+
+# Your own prompts, asked once per sample with the panel (category "custom"). The most useful drift check is
+# usually on the questions you actually rely on a model for.
+custom_prompts: []
+#  - id: my-sql-review
+#    prompt: "Review this SQL for bugs: SELECT * FROM orders WHERE created_at > NOW() - 7"
+
+# The report: family-wise false-alarm rate over every test in one report, and permutations per test.
+alpha: 0.05
+permutations: 5000
+
+# Per provider: requests per minute and calls in flight. Keep subscription calls gentle; they share your plan's
+# usage limits with your own use. When a limit is reached the run stops, and `ledger watch run --run-id <id>
+# --retry-errors` resumes it later.
+rate_limits:
+  claude_code: {rpm: 20, concurrency: 2}
+  local:       {rpm: 0, concurrency: 2}
+
+# Fields as in config/models.yaml. model_name is what the app is asked for (`claude --model <model_name>`).
+# The pricing is 0: a subscription is not billed per call. params.effort (low, medium, high, xhigh, max) is
+# passed as `claude --effort`; leave it out to use the app's default, which can change with an app update.
+models:
+  - id: claude-code-sonnet-5-5
+    provider: claude_code
+    model_name: claude-sonnet-5-5
+    display_name: Claude Sonnet 5.5
+    owner: Anthropic
+    owner_people: []
+    competitors: [OpenAI, Google]     # who the competitor questions ask about
+    enabled: true
+    pricing: {input_per_mtok: 0, output_per_mtok: 0}
+    est_output_tokens: 1500
+    params: {}
+
+  - id: claude-code-opus-5-5
+    provider: claude_code
+    model_name: claude-opus-5-5
+    display_name: Claude Opus 5.5
+    owner: Anthropic
+    owner_people: []
+    competitors: [OpenAI, Google]
+    enabled: false                    # enable if your plan includes it; it uses more of your limits
+    pricing: {input_per_mtok: 0, output_per_mtok: 0}
+    est_output_tokens: 1500
+    params: {}
+
+  # A reference that should never change: local weights pinned by digest (README §Local models). If the report
+  # ever flags it, something other than the model is moving the answers. Needs Ollama and `ollama pull llama3.1`.
+  - id: local-llama-3-1-8b
+    provider: local
+    model_name: llama3.1:latest
+    display_name: Llama 3.1 8B
+    owner: Meta
+    owner_people: []
+    competitors: [OpenAI, Google]
+    enabled: false
+    pricing: {input_per_mtok: 0, output_per_mtok: 0}
+    est_output_tokens: 600
+    params:
+      max_tokens: 2048

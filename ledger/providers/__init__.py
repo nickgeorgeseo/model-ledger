@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from .anthropic import AnthropicProvider
 from .base import CallParams, Provider, ProviderError, ProviderResult, SentParams
+from .claude_code import ClaudeCodeProvider
 from .deepseek import DeepSeekProvider
 from .fake import FakeProvider
 from .google import GoogleProvider
@@ -23,6 +24,7 @@ PROVIDERS: dict[str, type[Provider]] = {
     "openrouter": OpenRouterProvider,
     "fake": FakeProvider,
     "local": LocalProvider,
+    "claude_code": ClaudeCodeProvider,  # `ledger watch` only: your own Claude subscription
 }
 
 
